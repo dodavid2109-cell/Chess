@@ -3,7 +3,7 @@
 A personal chess app built around the Orbital set by daviddavid. Live at **chess.daviddavid.world**.
 
 - The 3D pieces come straight from `Orbital_chess_set.3dm`. Round parts (rings, hubs, sphere, spines) are revolved from their exact Rhino profiles. The other parts are reduced meshes.
-- One side is brushed aluminium and the other is olive wood. You can swap which one plays White in Settings.
+- One side is brushed aluminium and the other is a light wood. You can swap which one plays White in Settings.
 - The opponent is Stockfish 19 (lite, single-threaded WASM), running in the browser. Its strength goes from 400 (beginner) up to full strength, with a "Magnus" setting near 2830.
 - Each game is saved and reviewed by Stockfish for accuracy, blunders, mistakes and inaccuracies, with an eval graph. Progress is tracked with an estimated rating.
 - The library holds 3,865 named openings (Lichess, CC0), classic games, and Fischer's *My 60 Memorable Games* (main lines only). You can import PGN text or files, or a whole Lichess study. With a Lichess token you also get the masters database.

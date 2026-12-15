@@ -7,24 +7,11 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
-// The composer tone-maps every pixel, flat colours included. toneComp finds the scene colour that
-// comes out of ACES tone mapping as the exact display colour wanted (paper white, grid grey).
-function acesOut(v) {
-  const e = 1 / 0.6, [r, g, b] = v.map(x => x * e);
-  const i = [0.59719 * r + 0.35458 * g + 0.04823 * b, 0.07600 * r + 0.90834 * g + 0.01566 * b, 0.02840 * r + 0.13383 * g + 0.83777 * b];
-  const f = i.map(x => (x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.4329510) + 0.238081));
-  return [1.60475 * f[0] - 0.53108 * f[1] - 0.07367 * f[2], -0.10208 * f[0] + 1.10813 * f[1] - 0.00605 * f[2], -0.00327 * f[0] - 0.07276 * f[1] + 1.07602 * f[2]];
-}
-export function toneComp(hex) {
-  const want = new THREE.Color(hex); // linear display target
-  const t = [want.r, want.g, want.b]; let L = t.slice();
-  for (let k = 0; k < 60; k++) { const o = acesOut(L); L = L.map((x, j) => Math.max(1e-5, x * (t[j] / Math.max(1e-5, o[j])) ** 0.7)); }
-  return new THREE.Color(L[0], L[1], L[2]);
-}
+const toneComp = hex => new THREE.Color(hex);
 
 // Film grain laid over the finished frame, so it sits on pieces, shadows and floor alike.
 const GrainShader = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uAmount: { value: 0.06 }, uCell: { value: 1.5 } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uAmount: { value: 0.022 }, uCell: { value: 1.5 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uAmount, uCell; varying vec2 vUv;
     float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -77,7 +64,7 @@ export class BoardScene {
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
     r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.VSMShadowMap;
-    r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0;
+    r.toneMapping = THREE.NoToneMapping;   // no tone curve: the paper-white floor stays white and shadows keep their depth
     r.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(r.domElement);
 
@@ -92,8 +79,8 @@ export class BoardScene {
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, enablePan: false,
       minDistance: 380, maxDistance: 1900, maxPolarAngle: Math.PI * 0.46, minPolarAngle: 0.05, rotateSpeed: 0.6 });
 
-    s.add(new THREE.HemisphereLight(0xffffff, 0xe8e4dc, 0.75));
-    const key = this.key = new THREE.DirectionalLight(0xffffff, 2.2);
+    s.add(new THREE.HemisphereLight(0xffffff, 0xe8e4dc, 0.9));
+    const key = this.key = new THREE.DirectionalLight(0xffffff, 1.45);
     key.position.set(-260, 620, 300); key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     Object.assign(key.shadow.camera, { left: -420, right: 420, top: 420, bottom: -420, near: 100, far: 1500 });

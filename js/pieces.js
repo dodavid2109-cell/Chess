@@ -18,19 +18,11 @@ function brushedTexture() {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
 
-// Solid olive wood, after the procedural model of Liu, Dye & Marschner ("Procedural wood
-// textures", 2016). Each piece is carved from its own virtual log:
-//  - growth rings are cylinders around a pith axis (off to one side and slightly tilted),
-//  - ring spacing comes from a "time volume": t = r + w(r) + n(r), with w a smoothed triangle
-//    wave (fast and slow growth) and n a 1D noise,
-//  - lookups are warped by multiband noise (4 bands, each half the size, amplitude falling by a
-//    power law): radial warp changes ring shape, which gives olive its wild, wavy figure,
-//  - within a ring, a smoothed rectangular wave g runs from light earlywood to dark latewood,
-//  - colour follows Beer's law, c = exp(-sigma * (l0 + lg*g + lp*pores)), so dark latewood stays
-//    rich rather than grey; some rings carry far more pigment, the dark brown-to-black streaks of
-//    olive heartwood over its cream to yellow-brown ground,
-//  - olive is diffuse-porous with a fine texture, so pores are tiny, even specks stretched along
-//    the fibres.
+// Light hardwood (pale maple / ash, after David's reference sets), modelled as solid wood after
+// Liu, Dye & Marschner ("Procedural wood textures", 2016). Each piece is carved from its own log:
+// growth rings around an off-centre pith, ring spacing from a time volume, gentle noise warp,
+// a smoothed earlywood-to-latewood wave per ring, and Beer's-law colour. The ground is pale
+// cream; latewood lines are only a few shades darker, so the grain reads soft and fine.
 const WOOD_GLSL = `
 uniform vec3 uOff; uniform vec2 uTilt; uniform float uSeed;
 varying vec3 vWoodP;
@@ -49,44 +41,44 @@ vec3 woodColor(vec3 p){
   vec3 qa = q * vec3(1.0 / 34.0, 1.0 / 90.0, 1.0 / 34.0);
   float m = band4(qa + uSeed);
   float r = length(q.xz);
-  r += m * 6.5;                                          // ring shape wanders: wavy, wild grain
+  r += m * 2.2;                                          // rings wander gently: mostly straight grain
   // time volume: smoothed triangle wave + 1D noise in growth rate
-  float W = 2.1;                                         // mean ring width, mm
+  float W = 1.9;                                         // mean ring width, mm
   float tp = r / W;
   float tri = abs(fract(tp * 0.13) * 2.0 - 1.0);
-  tp += 0.9 * (tri * tri * (3.0 - 2.0 * tri) - 0.5);
-  float t = tp + 0.55 * n1(tp * 0.35);
+  tp += 0.5 * (tri * tri * (3.0 - 2.0 * tri) - 0.5);
+  float t = tp + 0.3 * n1(tp * 0.35);
   float f = fract(t), id = floor(t);
   // smoothed rectangular wave: earlywood plateau, cubic rise, latewood plateau, quick fall
-  float g = smoothstep(0.46, 0.8, f) * (1.0 - smoothstep(0.92, 1.0, f));
-  // pigment varies ring to ring; a few rings carry olive's near-black streaks
+  float g = smoothstep(0.55, 0.85, f) * (1.0 - smoothstep(0.93, 1.0, f));
+  // pigment varies a little from ring to ring
   float hr = wh(vec3(id, uSeed, 4.1));
-  float pig = 0.55 + 0.9 * hr * hr + 2.4 * smoothstep(0.86, 0.98, hr);
-  // a slow heartwood cloud that darkens whole regions
+  float pig = 0.45 + 0.5 * hr;
+  // a faint, slow cloud of warmer tone
   float cloud = smoothstep(0.1, 0.7, band4(q * vec3(1.0 / 55.0, 1.0 / 140.0, 1.0 / 55.0) + 9.0) * 0.5 + 0.5);
   // pores: tiny, even, stretched along the fibres (diffuse-porous)
   float ang = atan(q.z, q.x);
   vec3 pc = vec3(r * 3.2, q.y * 0.35, ang * r * 3.2);
   float pore = smoothstep(0.82, 0.95, wn(pc));
   // Beer's law: absorption per channel (from earlywood cream and latewood brown)
-  vec3 sE = -log(vec3(0.66, 0.47, 0.22));                // earlywood: cream to yellow-brown
-  vec3 sL = -log(vec3(0.24, 0.12, 0.045)) - sE;          // extra absorption of latewood
-  vec3 A = sE * (1.0 + 0.35 * cloud) + sL * g * pig + sL * 0.35 * pore;
+  vec3 sE = -log(vec3(0.70, 0.58, 0.43));                // earlywood: pale cream (about #dac8b0)
+  vec3 sL = -log(vec3(0.50, 0.36, 0.23)) - sE;           // latewood: soft tan (about #bba383)
+  vec3 A = sE * (1.0 + 0.18 * cloud) + sL * g * pig + sL * 0.2 * pore;
   vec3 c = exp(-A);
-  c *= 0.94 + 0.1 * wn(vec3(r * 9.0, q.y * 0.08, ang * r * 9.0));   // fine fibre shimmer
+  c *= 0.96 + 0.06 * wn(vec3(r * 9.0, q.y * 0.08, ang * r * 9.0));  // fine fibre texture
   return c;
 }`;
 function woodMaterial(seed) {
   let s = seed * 2654435761 % 4294967296;
   const r = () => ((s = (s * 1664525 + 1013904223) % 4294967296) / 4294967296);
-  const ang = r() * Math.PI * 2, dist = 26 + r() * 70;
+  const ang = r() * Math.PI * 2, dist = 30 + r() * 90;
   const uni = {
     uOff: { value: new THREE.Vector3(Math.cos(ang) * dist, r() * 200, Math.sin(ang) * dist) },
     uTilt: { value: new THREE.Vector2((r() - 0.5) * 0.2, (r() - 0.5) * 0.2) },
     uSeed: { value: r() * 100 },
   };
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.48, metalness: 0, envMapIntensity: 0.6 });
-  m.customProgramCacheKey = () => 'olive-wood-v3';
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0, envMapIntensity: 0.55 });
+  m.customProgramCacheKey = () => 'light-wood-v4';
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, uni);
     sh.vertexShader = sh.vertexShader

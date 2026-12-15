@@ -661,7 +661,7 @@ function renderSettings() {
   const s = app.settings;
   panel.innerHTML = `<h2>Settings</h2>
     <h3>Materials</h3>
-    <div class="seg" id="st-side"><button data-s="metal">Aluminium is White</button><button data-s="wood">Olive wood is White</button></div>
+    <div class="seg" id="st-side"><button data-s="metal">Aluminium is White</button><button data-s="wood">Wood is White</button></div>
     <h3>Animation speed</h3>
     <div class="seg" id="st-speed">${[[0.6, 'Slow'], [1, 'Normal'], [1.6, 'Quick']].map(([v, n]) => `<button data-v="${v}">${n}</button>`).join('')}</div>
     <h3>Sound</h3>
