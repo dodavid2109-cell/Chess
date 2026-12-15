@@ -1,10 +1,10 @@
 import { Chess } from 'chess.js';
-import { BoardScene } from './scene.js?v=1797366493';
-import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797366493';
-import { store, download, gameToPgn } from './store.js?v=1797366493';
-import { sfx } from './sound.js?v=1797366493';
-import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797366493';
-import { renderRecord, ratingSeries } from './record.js?v=1797366493';
+import { BoardScene } from './scene.js?v=1797367795';
+import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797367795';
+import { store, download, gameToPgn } from './store.js?v=1797367795';
+import { sfx } from './sound.js?v=1797367795';
+import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797367795';
+import { renderRecord, ratingSeries } from './record.js?v=1797367795';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -56,7 +56,7 @@ function paintGrain() {
 }
 
 async function loadOpenings() {
-  const rows = await fetch('data/openings.json?v=1797366493').then(r => r.json());
+  const rows = await fetch('data/openings.json?v=1797367795').then(r => r.json());
   app.openings = rows.map(([eco, name, moves, epd]) => ({ eco, name, moves, epd }));
   app.epd = new Map(app.openings.map(o => [o.epd, o]));
   if (app.game) { updateOpening(); render(); }
@@ -143,8 +143,9 @@ function renderStatus() {
       const sb = g.startFen && g.startFen.split(' ')[1] === 'b', ply = g.idx + (sb ? 1 : 0);
       const m = rv?.moves[g.idx];
       main = `${Math.floor(ply / 2) + 1}${ply % 2 ? '…' : '.'} ${g.moves[g.idx]}${m?.cls ? ' · ' + words[m.cls] : ''}`;
-      if (m && m.best && m.best !== g.moves[g.idx] && m.cls && m.cls !== 'best') sub = `Better was ${m.best}`;
     }
+    const bi = bestInfo(g);
+    if (bi) sub = bi.kind === 'better' ? `Better was ${bi.san}, shown in green` : `Best here: ${bi.san}, shown in green`;
     if (!rv) sub = `Analysing… ${Math.round((analysing.get(g.id) || 0) * 100)}%`;
   } else if (app.mode === 'replay' && app.replay) {
     const r = app.replay;
@@ -455,7 +456,7 @@ async function analyseGame(id, force = false) {
   g.review = { evals, moves, w: side('w'), b: side('b'), depth: 13 };
   await store.putGame(g);
   analysing.delete(id);
-  if (app.review?.id === id) { g.idx = app.review.idx ?? g.moves.length - 1; app.review = g; render(); }
+  if (app.review?.id === id) { g.idx = app.review.idx ?? g.moves.length - 1; app.review = g; render(); const c = reviewChessAt(g, g.idx); board.highlight({ last: lastMove(c), check: checkSquare(c), best: bestMarks(g) }); }
 }
 
 async function openReview(id) {
@@ -472,6 +473,20 @@ function reviewChessAt(g, idx) { const c = new Chess(g.startFen || undefined); f
 // its end, so two animations never overlap; after every step the board is checked against the
 // position so no piece can be left behind or doubled.
 let navSeq = 0;
+// What the green arrow shows in review: if the move just played was not the engine's choice, the
+// move that should have been played instead; otherwise the best move in the position now shown.
+function bestInfo(g) {
+  const rv = g.review; if (!rv) return null;
+  const cur = rv.moves[g.idx];
+  if (cur && cur.best && cur.best !== g.moves[g.idx] && cur.cls && cur.cls !== 'best') {
+    try { const m = new Chess(reviewChessAt(g, g.idx - 1).fen()).move(cur.best); return { from: m.from, to: m.to, san: cur.best, kind: 'better' }; } catch {}
+  }
+  const nb = rv.moves[g.idx + 1]?.best;
+  if (nb) { try { const m = new Chess(reviewChessAt(g, g.idx).fen()).move(nb); return { from: m.from, to: m.to, san: nb, kind: 'next' }; } catch {} }
+  return null;
+}
+function bestMarks(g) { const b = bestInfo(g); return b ? { from: b.from, to: b.to } : null; }
+
 async function reviewGoto(idx, instant = false) {
   const g = app.review; if (!g) return;
   const seq = ++navSeq;
@@ -484,12 +499,12 @@ async function reviewGoto(idx, instant = false) {
     if (seq !== navSeq) return;
     app.busy = false;
     board.reconcile(c);
-    board.highlight({ last: mv, check: checkSquare(c) });
+    board.highlight({ last: mv, check: checkSquare(c), best: bestMarks(g) });
   } else {
     const c = reviewChessAt(g, idx); g.idx = idx;
     board.syncTo(c);
     board.reconcile(c);
-    board.highlight({ last: lastMove(c), check: checkSquare(c) });
+    board.highlight({ last: lastMove(c), check: checkSquare(c), best: bestMarks(g) });
     render();
   }
   setCaption(`${g.white} — ${g.black} · ${new Date(g.date).toLocaleDateString()} · ${g.result}`);
@@ -539,7 +554,7 @@ function reviewSheet() {
 // ---------- library ----------
 const lib = { tab: 'games', q: '' };
 async function getClassics() {
-  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797366493').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
+  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797367795').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
   return app.classics;
 }
 async function renderLibrary() {

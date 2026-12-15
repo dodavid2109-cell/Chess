@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
-import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797366493';
-import { sfx } from './sound.js?v=1797366493';
+import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797367795';
+import { sfx } from './sound.js?v=1797367795';
 
 const toneComp = hex => new THREE.Color(hex);
 
@@ -235,7 +235,7 @@ export class BoardScene {
   }
 
   // ---------- marks ----------
-  highlight({ selected, targets = [], last, check } = {}) {
+  highlight({ selected, targets = [], last, check, best } = {}) {
     const m = this.marks; m.clear();
     const fill = (sq, color, op) => {
       const [x, z] = sqToXZ(sq);
@@ -243,6 +243,18 @@ export class BoardScene {
       q.rotation.x = -Math.PI / 2; q.position.set(x, 0.02, z); m.add(q);
     };
     if (last) { fill(last.from, 0xd9d5c6, 0.55); fill(last.to, 0xd9d5c6, 0.8); }
+    if (best) {
+      // the engine's best move here: both squares washed green, joined by a flat green arrow
+      fill(best.from, 0x3f9a5c, 0.28); fill(best.to, 0x3f9a5c, 0.42);
+      const [x0, z0] = sqToXZ(best.from), [x1, z1] = sqToXZ(best.to);
+      const len = Math.hypot(x1 - x0, z1 - z0), head = 13, w = 4.2;
+      const sh = new THREE.Shape();
+      sh.moveTo(0, -w / 2); sh.lineTo(len - head, -w / 2); sh.lineTo(len - head, -head * 0.55);
+      sh.lineTo(len, 0); sh.lineTo(len - head, head * 0.55); sh.lineTo(len - head, w / 2); sh.lineTo(0, w / 2); sh.closePath();
+      const arrow = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshBasicMaterial({ color: 0x2f8a4c, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide }));
+      arrow.rotation.x = -Math.PI / 2; arrow.rotation.z = Math.atan2(-(z1 - z0), x1 - x0);
+      arrow.position.set(x0, 0.09, z0); m.add(arrow);
+    }
     if (check) {
       const [x, z] = sqToXZ(check);
       const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
