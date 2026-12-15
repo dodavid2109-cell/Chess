@@ -1,10 +1,10 @@
 import { Chess } from 'chess.js';
-import { BoardScene } from './scene.js?v=1797358030';
-import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797358030';
-import { store, download, gameToPgn } from './store.js?v=1797358030';
-import { sfx } from './sound.js?v=1797358030';
-import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797358030';
-import { renderRecord, ratingSeries } from './record.js?v=1797358030';
+import { BoardScene } from './scene.js?v=1797358199';
+import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797358199';
+import { store, download, gameToPgn } from './store.js?v=1797358199';
+import { sfx } from './sound.js?v=1797358199';
+import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797358199';
+import { renderRecord, ratingSeries } from './record.js?v=1797358199';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -36,6 +36,8 @@ let board, engine, analyst;
   const cur = await store.get('current');
   if (cur && !cur.over) resumeGame(cur); else newGame({ you: 'w', elo: (await store.get('lastElo')) || 1200 }, true);
   document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
+  setCollapsed(!!app.settings.collapsed);
+  $('#panel-toggle').onclick = () => { app.settings.collapsed = !app.settings.collapsed; saveSettings(); setCollapsed(app.settings.collapsed); };
   window.addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 })();
 
@@ -54,12 +56,18 @@ function paintGrain() {
 }
 
 async function loadOpenings() {
-  const rows = await fetch('data/openings.json?v=1797358030').then(r => r.json());
+  const rows = await fetch('data/openings.json?v=1797358199').then(r => r.json());
   app.openings = rows.map(([eco, name, moves, epd]) => ({ eco, name, moves, epd }));
   app.epd = new Map(app.openings.map(o => [o.epd, o]));
   if (app.game) { updateOpening(); render(); }
 }
 const epdOf = fen => fen.split(' ').slice(0, 4).join(' ');
+
+function setCollapsed(on) {
+  $('#app').classList.toggle('collapsed', on);
+  const t = $('#panel-toggle'); t.setAttribute('aria-expanded', String(!on));
+  t.title = on ? 'Show panel' : 'Hide panel'; t.setAttribute('aria-label', t.title);
+}
 
 function applySides() {
   const w = app.settings.whiteSide, b = w === 'metal' ? 'wood' : 'metal';
@@ -69,6 +77,7 @@ function saveSettings() { store.set('settings', app.settings); }
 
 // ---------- views ----------
 function show(view) {
+  if (app.settings.collapsed && view !== 'play') { app.settings.collapsed = false; saveSettings(); setCollapsed(false); }
   if (view === 'play' && app.mode !== 'play') { exitToGame(); }
   app.view = view;
   document.querySelectorAll('nav [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === view));
@@ -486,7 +495,7 @@ function renderReview() {
 // ---------- library ----------
 const lib = { tab: 'games', q: '' };
 async function getClassics() {
-  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797358030').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
+  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797358199').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
   return app.classics;
 }
 async function renderLibrary() {
