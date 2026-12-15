@@ -1,10 +1,10 @@
 import { Chess } from 'chess.js';
-import { BoardScene } from './scene.js?v=1797356815';
-import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797356815';
-import { store, download, gameToPgn } from './store.js?v=1797356815';
-import { sfx } from './sound.js?v=1797356815';
-import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797356815';
-import { renderRecord, ratingSeries } from './record.js?v=1797356815';
+import { BoardScene } from './scene.js?v=1797357303';
+import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797357303';
+import { store, download, gameToPgn } from './store.js?v=1797357303';
+import { sfx } from './sound.js?v=1797357303';
+import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797357303';
+import { renderRecord, ratingSeries } from './record.js?v=1797357303';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -31,6 +31,7 @@ let board, engine, analyst;
   await board.init();
   engine = new Engine();
   $('#loading').remove();
+  paintGrain();
   loadOpenings();
   const cur = await store.get('current');
   if (cur && !cur.over) resumeGame(cur); else newGame({ you: 'w', elo: (await store.get('lastElo')) || 1200 }, true);
@@ -38,8 +39,22 @@ let board, engine, analyst;
   window.addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 })();
 
+// A single still tile of film grain: neutral grey noise, drawn once.
+function paintGrain() {
+  const n = 256, c = document.createElement('canvas'); c.width = c.height = n;
+  const g = c.getContext('2d'), img = g.createImageData(n, n), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    // sum of three uniforms: a soft, roughly gaussian spread around mid-grey
+    const v = 128 + (Math.random() + Math.random() + Math.random() - 1.5) * 70;
+    d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  const el = $('#grain'); el.style.backgroundImage = `url(${c.toDataURL()})`;
+  el.style.backgroundSize = `${n / Math.min(2, window.devicePixelRatio || 1)}px`;
+}
+
 async function loadOpenings() {
-  const rows = await fetch('data/openings.json?v=1797356815').then(r => r.json());
+  const rows = await fetch('data/openings.json?v=1797357303').then(r => r.json());
   app.openings = rows.map(([eco, name, moves, epd]) => ({ eco, name, moves, epd }));
   app.epd = new Map(app.openings.map(o => [o.epd, o]));
   if (app.game) { updateOpening(); render(); }
@@ -310,19 +325,17 @@ function renderPlay() {
     : yourTurn ? (c.inCheck() ? 'Check. Your move.' : 'Your move.') : (c.inCheck() ? 'Check.' : '');
   const startBlack = g.startFen && g.startFen.split(' ')[1] === 'b';
   panel.innerHTML = `
-    <div class="spread"><h2>Game</h2><span class="small mute">${g.you === 'w' ? 'White' : 'Black'} · vs ${g.elo}${levelName(g.elo) ? ' ' + levelName(g.elo) : ''}</span></div>
-    <div class="status">${status}</div>
-    <div class="opening">${g.opening ? `${g.opening.eco} · ${esc(g.opening.name)}` : ''}</div>
-    <div class="row" style="margin:10px 0 4px">
-      <button class="btn fill" id="p-new">New game</button>
+    <div class="row" style="margin-bottom:12px">
+      <button class="icon" id="p-new" title="New game">＋</button>
       <button class="icon" id="p-undo" title="Take back">↶</button>
       <button class="icon" id="p-hint" title="Hint">?</button>
       <button class="icon" id="p-flip" title="Turn the board">⟲</button>
       <button class="icon" id="p-resign" title="Resign">⚑</button>
     </div>
-    ${g.over ? `<div class="row" style="margin-top:8px"><button class="btn" id="p-review">Review this game</button></div>` : ''}
-    <h3>Moves</h3>
-    ${c.history().length ? movesHtml(c.history(), -1, [], startBlack, g.startFen ? +g.startFen.split(' ')[5] : 1) : '<p class="mute small">No moves yet.</p>'}`;
+    ${status ? `<div class="status">${status}</div>` : ''}
+    ${g.opening ? `<div class="opening">${esc(g.opening.name)}</div>` : ''}
+    ${g.over ? `<div class="row" style="margin:8px 0"><button class="btn" id="p-review">Review</button></div>` : ''}
+    ${c.history().length ? movesHtml(c.history(), -1, [], startBlack, g.startFen ? +g.startFen.split(' ')[5] : 1) : ''}`;
   $('#p-new').onclick = () => newGameDialog();
   $('#p-undo').onclick = takeback; $('#p-hint').onclick = hint; $('#p-resign').onclick = resign;
   $('#p-flip').onclick = () => board.setOrientation(board.orientation === 'w' ? 'b' : 'w');
@@ -458,7 +471,7 @@ function renderReview() {
 // ---------- library ----------
 const lib = { tab: 'games', q: '' };
 async function getClassics() {
-  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797356815').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
+  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797357303').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
   return app.classics;
 }
 async function renderLibrary() {
