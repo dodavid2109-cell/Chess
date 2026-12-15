@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
-import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797357303';
-import { sfx } from './sound.js?v=1797357303';
+import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797357464';
+import { sfx } from './sound.js?v=1797357464';
 
 const toneComp = hex => new THREE.Color(hex);
 
@@ -113,7 +113,7 @@ export class BoardScene {
       pts.push(-4 * SQ, 0.05, v, 4 * SQ, 0.05, v, v, 0.05, -4 * SQ, v, 0.05, 4 * SQ);
     }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    g.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: toneComp(0xcfcfca) })));
+    g.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: toneComp(0xdcdcd7) })));
   }
 
   resize() {
