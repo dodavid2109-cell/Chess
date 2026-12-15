@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
-import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797357464';
-import { sfx } from './sound.js?v=1797357464';
+import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797357488';
+import { sfx } from './sound.js?v=1797357488';
 
 const toneComp = hex => new THREE.Color(hex);
 
@@ -106,14 +106,26 @@ export class BoardScene {
   }
 
   buildGrid() {
+    // The squares are marked by shallow grooves, not drawn lines: each groove is a thin shaded
+    // strip (the wall facing away from the light) beside a thinner bright strip (the lit wall).
+    // They are real geometry in millimetres, so they scale with the board as you zoom.
     const g = this.boardGroup; g.clear();
-    const pts = [];
+    const pos = [], col = [];
+    const shade = new THREE.Color(0xe2e1dc), lit = new THREE.Color(0xfbfbf9);
+    const strip = (x0, z0, x1, z1, c) => {
+      pos.push(x0, 0.05, z0, x1, 0.05, z0, x1, 0.05, z1, x0, 0.05, z0, x1, 0.05, z1, x0, 0.05, z1);
+      for (let k = 0; k < 6; k++) col.push(c.r, c.g, c.b);
+    };
+    const E = 4 * SQ, w = 0.55, h = 0.4;
     for (let i = 0; i <= 8; i++) {
       const v = (i - 4) * SQ;
-      pts.push(-4 * SQ, 0.05, v, 4 * SQ, 0.05, v, v, 0.05, -4 * SQ, v, 0.05, 4 * SQ);
+      strip(-E, v - w, E, v, shade); strip(-E, v, E, v + h, lit);       // along the files
+      strip(v - w, -E, v, E, shade); strip(v, -E, v + h, E, lit);       // along the ranks
     }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    g.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: toneComp(0xdcdcd7) })));
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, depthWrite: false })));
   }
 
   resize() {
