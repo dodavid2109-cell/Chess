@@ -1,10 +1,10 @@
 import { Chess } from 'chess.js';
-import { BoardScene } from './scene.js?v=1797363487';
-import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797363487';
-import { store, download, gameToPgn } from './store.js?v=1797363487';
-import { sfx } from './sound.js?v=1797363487';
-import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797363487';
-import { renderRecord, ratingSeries } from './record.js?v=1797363487';
+import { BoardScene } from './scene.js?v=1797364392';
+import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797364392';
+import { store, download, gameToPgn } from './store.js?v=1797364392';
+import { sfx } from './sound.js?v=1797364392';
+import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797364392';
+import { renderRecord, ratingSeries } from './record.js?v=1797364392';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -41,16 +41,14 @@ let board, engine, analyst;
   window.addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 })();
 
-// A single still tile of film grain, drawn once. Each grain is a touch of white or black at low
-// opacity, laid over the board with plain blending: it brightens and darkens evenly, so tones
-// and shadows keep their depth, and it never redraws when the view moves.
+// A single still tile of film grain, drawn once: one ink only, specks of the same dark grey at
+// varying strength, laid over the board with plain blending. It never redraws when the view moves.
 function paintGrain() {
   const n = 256, c = document.createElement('canvas'); c.width = c.height = n;
   const g = c.getContext('2d'), img = g.createImageData(n, n), d = img.data;
   for (let i = 0; i < d.length; i += 4) {
-    const v = (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;   // about -1..1, soft spread
-    const w = v > 0 ? 255 : 0;
-    d[i] = d[i + 1] = d[i + 2] = w; d[i + 3] = Math.min(255, Math.abs(v) * 30);
+    const v = Math.abs(Math.random() + Math.random() + Math.random() - 1.5) / 1.5;   // 0..1, most specks faint
+    d[i] = d[i + 1] = d[i + 2] = 20; d[i + 3] = Math.round(v * 38);
   }
   g.putImageData(img, 0, 0);
   const el = $('#grain'); el.style.backgroundImage = `url(${c.toDataURL()})`;
@@ -58,7 +56,7 @@ function paintGrain() {
 }
 
 async function loadOpenings() {
-  const rows = await fetch('data/openings.json?v=1797363487').then(r => r.json());
+  const rows = await fetch('data/openings.json?v=1797364392').then(r => r.json());
   app.openings = rows.map(([eco, name, moves, epd]) => ({ eco, name, moves, epd }));
   app.epd = new Map(app.openings.map(o => [o.epd, o]));
   if (app.game) { updateOpening(); render(); }
@@ -535,7 +533,7 @@ function reviewSheet() {
 // ---------- library ----------
 const lib = { tab: 'games', q: '' };
 async function getClassics() {
-  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797363487').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
+  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797364392').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
   return app.classics;
 }
 async function renderLibrary() {
