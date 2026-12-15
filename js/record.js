@@ -1,5 +1,5 @@
 // The Record view: your results, an estimated rating, accuracy over time, openings, and data export.
-import { levelName } from './engine.js?v=1797358199';
+import { levelName } from './engine.js?v=1797358665';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export const score = g => g.result === '1/2-1/2' ? 0.5 : ((g.result === '1-0') === (g.you === 'w') ? 1 : 0);

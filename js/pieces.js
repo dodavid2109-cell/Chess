@@ -61,8 +61,8 @@ vec3 woodColor(vec3 p){
   vec3 pc = vec3(r * 3.2, q.y * 0.35, ang * r * 3.2);
   float pore = smoothstep(0.82, 0.95, wn(pc));
   // Beer's law: absorption per channel (from earlywood cream and latewood brown)
-  vec3 sE = -log(vec3(0.66, 0.49, 0.30));                // earlywood: warm light tan (about #d5b994)
-  vec3 sL = -log(vec3(0.42, 0.25, 0.12)) - sE;           // latewood: honey brown (about #ae8960)
+  vec3 sE = -log(vec3(0.54, 0.39, 0.23));                // earlywood: warm tan (about #c2a884)
+  vec3 sL = -log(vec3(0.29, 0.18, 0.095)) - sE;          // latewood: mid brown (about #937556)
   vec3 A = sE * (1.0 + 0.18 * cloud) + sL * g * pig + sL * 0.2 * pore;
   vec3 c = exp(-A);
   c *= 0.96 + 0.06 * wn(vec3(r * 9.0, q.y * 0.08, ang * r * 9.0));  // fine fibre texture
@@ -94,7 +94,7 @@ function woodMaterial(seed) {
 export function makeMaterials() {
   const brush = brushedTexture();
   const metal = new THREE.MeshPhysicalMaterial({
-    color: 0x878b90, metalness: 1, roughness: 0.58, roughnessMap: brush,
+    color: 0x74787d, metalness: 1, roughness: 0.55, roughnessMap: brush,
     anisotropy: 0.4, clearcoat: 0, envMapIntensity: 0.55,
   });
   const spine = new THREE.MeshStandardMaterial({ color: 0x8c9096, metalness: 1, roughness: 0.5, envMapIntensity: 0.6 });
@@ -133,8 +133,8 @@ let cache = null;
 export async function loadPieceKit() {
   if (cache) return cache;
   const [profiles, meshes] = await Promise.all([
-    fetch('assets/profiles.json?v=1797358199').then(r => r.json()),
-    fetch('assets/meshes.json?v=1797358199').then(r => r.json()),
+    fetch('assets/profiles.json?v=1797358665').then(r => r.json()),
+    fetch('assets/meshes.json?v=1797358665').then(r => r.json()),
   ]);
   const geos = {};
   for (const [k, pts] of Object.entries(profiles)) geos[k] = latheFromProfile(pts);

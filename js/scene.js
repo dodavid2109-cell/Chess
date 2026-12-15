@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
-import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797358199';
-import { sfx } from './sound.js?v=1797358199';
+import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797358665';
+import { sfx } from './sound.js?v=1797358665';
 
 const toneComp = hex => new THREE.Color(hex);
 
@@ -59,8 +59,8 @@ export class BoardScene {
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, enablePan: false,
       minDistance: 380, maxDistance: 1900, maxPolarAngle: Math.PI * 0.46, minPolarAngle: 0.05, rotateSpeed: 0.6 });
 
-    s.add(new THREE.HemisphereLight(0xffffff, 0xe8e4dc, 0.9));
-    const key = this.key = new THREE.DirectionalLight(0xffffff, 1.25);
+    s.add(new THREE.HemisphereLight(0xffffff, 0xe8e4dc, 0.65));
+    const key = this.key = new THREE.DirectionalLight(0xffffff, 1.55);
     key.position.set(-260, 620, 300); key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     Object.assign(key.shadow.camera, { left: -420, right: 420, top: 420, bottom: -420, near: 100, far: 1500 });
@@ -69,7 +69,7 @@ export class BoardScene {
     const rim = new THREE.DirectionalLight(0xfff6ea, 0.6); rim.position.set(400, 300, -500); s.add(rim);
 
     // floor that only shows shadows
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.ShadowMaterial({ opacity: 0.3 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.ShadowMaterial({ opacity: 0.4 }));
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
 
     this.boardGroup = new THREE.Group(); s.add(this.boardGroup);
