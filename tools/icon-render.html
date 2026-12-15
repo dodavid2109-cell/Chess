@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>icon render</title>
+<script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js", "three/addons/": "../vendor/three/addons/" } }</script>
+<style>html,body{margin:0;background:#f4f4f1}canvas{display:block}</style></head><body>
+<script type="module">
+// Renders one Orbital pawn, centred, for the app icon. Used by tools only, not by the site.
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+const P = new URLSearchParams(location.search);
+const side = P.get('side') || 'metal', size = +(P.get('size') || 1024), pad = +(P.get('pad') || 0.14);
+const base = location.href.replace(/tools\/icon-render\.html.*$/, '');
+const { loadPieceKit, buildPiece, makeMaterials } = await import(base + 'js/pieces.js');
+const origFetch = window.fetch; window.fetch = (u, o) => origFetch(typeof u === 'string' && !/^https?:/.test(u) ? base + u : u, o);
+const r = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+r.setPixelRatio(1); r.setSize(size, size); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+r.outputColorSpace = THREE.SRGBColorSpace; document.body.appendChild(r.domElement);
+const s = new THREE.Scene(); s.background = new THREE.Color(0xf4f4f1);
+s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; s.environmentIntensity = 0.85;
+s.add(new THREE.HemisphereLight(0xffffff, 0xe8e4dc, 0.65));
+const key = new THREE.DirectionalLight(0xffffff, 1.55); key.position.set(-60, 120, 70); key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 400 });
+key.shadow.radius = 8; key.shadow.blurSamples = 16; s.add(key);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(8000, 8000), new THREE.ShadowMaterial({ opacity: 0.3 }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
+const kit = await loadPieceKit(), mats = makeMaterials();
+const pawn = buildPiece(kit, mats, 'p', side, 3); s.add(pawn);
+pawn.traverse(o => { if (o.isMesh) { o.receiveShadow = false; } });
+key.shadow.bias = -0.0005; key.shadow.normalBias = 0.4;
+const box = new THREE.Box3().setFromObject(pawn), c = box.getCenter(new THREE.Vector3()), h = box.max.y - box.min.y;
+const cam = new THREE.PerspectiveCamera(22, 1, 1, 2000);
+const dist = (h / 2 / (1 - 2 * pad)) / Math.tan(11 * Math.PI / 180) * 1.02;
+const el = 0.32; cam.position.set(c.x, c.y + Math.sin(el) * dist, c.z + Math.cos(el) * dist); cam.lookAt(c.x, c.y - h * 0.03, c.z);
+r.render(s, cam);
+window.done = true;
+</script></body></html>

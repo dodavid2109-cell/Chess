@@ -94,7 +94,7 @@ function woodMaterial(seed) {
 export function makeMaterials() {
   const brush = brushedTexture();
   const metal = new THREE.MeshPhysicalMaterial({
-    color: 0x74787d, metalness: 1, roughness: 0.55, roughnessMap: brush,
+    color: 0x74787d, metalness: 1, roughness: 0.5,
     anisotropy: 0.4, clearcoat: 0, envMapIntensity: 0.55,
   });
   const spine = new THREE.MeshStandardMaterial({ color: 0x8c9096, metalness: 1, roughness: 0.5, envMapIntensity: 0.6 });
@@ -133,8 +133,8 @@ let cache = null;
 export async function loadPieceKit() {
   if (cache) return cache;
   const [profiles, meshes] = await Promise.all([
-    fetch('assets/profiles.json?v=1797358665').then(r => r.json()),
-    fetch('assets/meshes.json?v=1797358665').then(r => r.json()),
+    fetch('assets/profiles.json?v=1797358773').then(r => r.json()),
+    fetch('assets/meshes.json?v=1797358773').then(r => r.json()),
   ]);
   const geos = {};
   for (const [k, pts] of Object.entries(profiles)) geos[k] = latheFromProfile(pts);
