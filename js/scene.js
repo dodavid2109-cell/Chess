@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
-import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797360502';
-import { sfx } from './sound.js?v=1797360502';
+import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797361145';
+import { sfx } from './sound.js?v=1797361145';
 
 const toneComp = hex => new THREE.Color(hex);
 
@@ -43,7 +43,7 @@ export class BoardScene {
 
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
     r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    r.shadowMap.enabled = true; r.shadowMap.type = THREE.VSMShadowMap;
+    r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap;
     r.toneMapping = THREE.NoToneMapping;   // no tone curve: the paper-white floor stays white and shadows keep their depth
     r.outputColorSpace = THREE.SRGBColorSpace;
     container.appendChild(r.domElement);
@@ -64,7 +64,7 @@ export class BoardScene {
     key.position.set(-260, 620, 300); key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     Object.assign(key.shadow.camera, { left: -420, right: 420, top: 420, bottom: -420, near: 100, far: 1500 });
-    key.shadow.radius = 6; key.shadow.blurSamples = 16; key.shadow.bias = -0.0004; key.shadow.normalBias = 0.6;
+    key.shadow.radius = 4; key.shadow.bias = -0.0002; key.shadow.normalBias = 0.8;
     s.add(key);
     const rim = new THREE.DirectionalLight(0xfff6ea, 0.6); rim.position.set(400, 300, -500); s.add(rim);
 

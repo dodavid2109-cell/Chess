@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { toCreasedNormals, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const LATHE_SEGMENTS = 96;
+const LATHE_SEGMENTS = 192;
 
 // ---------- materials ----------
 function brushedTexture() {
@@ -94,8 +94,8 @@ function woodMaterial(seed) {
 export function makeMaterials() {
   const brush = brushedTexture();
   const metal = new THREE.MeshPhysicalMaterial({
-    color: 0x74787d, metalness: 1, roughness: 0.5,
-    anisotropy: 0.4, clearcoat: 0, envMapIntensity: 0.55,
+    color: 0x9a9ea3, metalness: 1, roughness: 0.42,
+    clearcoat: 0, envMapIntensity: 0.85,
   });
   const spine = new THREE.MeshStandardMaterial({ color: 0x8c9096, metalness: 1, roughness: 0.5, envMapIntensity: 0.6 });
   const hub = new THREE.MeshPhysicalMaterial({
@@ -116,16 +116,38 @@ function addCylUV(geo, scale = 1) {
 }
 
 function latheFromProfile(pts) {
-  // ensure the outline winds so faces point outward
   let area = 0;
   for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; area += a[0] * b[1] - b[0] * a[1]; }
   const closed = pts[0][0] > 0.01; // a ring's loop does not touch the axis
   let P = pts.map(([r, z]) => new THREE.Vector2(r, z));
   if (closed) P.push(P[0].clone());
   if ((area > 0) === closed) P.reverse();
-  let geo = new THREE.LatheGeometry(P, LATHE_SEGMENTS);
-  geo.deleteAttribute('normal');
-  geo = toCreasedNormals(geo, Math.PI / 5);
+  const out = [];
+  const n = P.length;
+  for (let i = 0; i < n; i++) {
+    const p = P[i];
+    const isEnd = !closed && (i === 0 || i === n - 1);
+    const prev = closed ? P[(i - 1 + n - 1) % (n - 1)] : P[i - 1], next = closed ? P[(i + 1) % (n - 1)] : P[i + 1];
+    let corner = false;
+    if (!isEnd && prev && next) {
+      const d1 = p.clone().sub(prev).normalize(), d2 = next.clone().sub(p).normalize();
+      corner = Math.acos(Math.max(-1, Math.min(1, d1.dot(d2)))) > Math.PI / 6;
+    }
+    if (closed && (i === 0 || i === n - 1)) {
+      // the seam point: treat as a corner if the loop turns sharply there
+      const a = P[n - 2], b = P[1];
+      const d1 = P[0].clone().sub(a).normalize(), d2 = b.clone().sub(P[0]).normalize();
+      corner = Math.acos(Math.max(-1, Math.min(1, d1.dot(d2)))) > Math.PI / 6;
+      if (corner) { out.push(p.clone()); if (i === 0) out.push(p.clone()); continue; }
+    }
+    out.push(p.clone()); if (corner) out.push(p.clone());
+  }
+  const geo = new THREE.LatheGeometry(out, LATHE_SEGMENTS);
+  // points on the axis (sphere poles, disc centres) face straight up or down
+  const pa = geo.attributes.position, na = geo.attributes.normal;
+  for (let i = 0; i < pa.count; i++) {
+    if (Math.hypot(pa.getX(i), pa.getZ(i)) < 1e-4) na.setXYZ(i, 0, Math.sign(na.getY(i)) || 1, 0);
+  }
   return geo;
 }
 
@@ -133,17 +155,23 @@ let cache = null;
 export async function loadPieceKit() {
   if (cache) return cache;
   const [profiles, meshes] = await Promise.all([
-    fetch('assets/profiles.json?v=1797360502').then(r => r.json()),
-    fetch('assets/meshes.json?v=1797360502').then(r => r.json()),
+    fetch('assets/profiles.json?v=1797361145').then(r => r.json()),
+    fetch('assets/meshes.json?v=1797361145').then(r => r.json()),
   ]);
   const geos = {};
-  for (const [k, pts] of Object.entries(profiles)) geos[k] = latheFromProfile(pts);
+  for (const [k, pts] of Object.entries(profiles)) {
+    if (k.endsWith('totem_sphere')) {
+      // the pawn's head is a true sphere: build it analytically so it shades perfectly
+      const R = Math.max(...pts.map(p => p[0])), top = Math.max(...pts.map(p => p[1]));
+      const g = new THREE.SphereGeometry(R, 128, 96); g.translate(0, top - R, 0); geos[k] = g;
+    } else geos[k] = latheFromProfile(pts);
+  }
   for (const [k, m] of Object.entries(meshes)) {
     let g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(m.p, 3));
     g.setIndex(m.i);
-    g = mergeVertices(g, 1e-3);
-    g = toCreasedNormals(g, Math.PI / 6);
+    if (m.n) g.setAttribute('normal', new THREE.Float32BufferAttribute(m.n, 3));   // Rhino's own normals: hard edges stay hard
+    else { g = mergeVertices(g, 1e-3); g = toCreasedNormals(g, Math.PI / 6); }
     geos[k] = g;
   }
   for (const g of Object.values(geos)) { addCylUV(g); g.computeBoundingBox(); }
