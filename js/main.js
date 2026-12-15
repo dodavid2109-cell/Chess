@@ -1,10 +1,10 @@
 import { Chess } from 'chess.js';
-import { BoardScene } from './scene.js?v=1797366213';
-import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797366213';
-import { store, download, gameToPgn } from './store.js?v=1797366213';
-import { sfx } from './sound.js?v=1797366213';
-import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797366213';
-import { renderRecord, ratingSeries } from './record.js?v=1797366213';
+import { BoardScene } from './scene.js?v=1797366493';
+import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797366493';
+import { store, download, gameToPgn } from './store.js?v=1797366493';
+import { sfx } from './sound.js?v=1797366493';
+import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797366493';
+import { renderRecord, ratingSeries } from './record.js?v=1797366493';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -56,7 +56,7 @@ function paintGrain() {
 }
 
 async function loadOpenings() {
-  const rows = await fetch('data/openings.json?v=1797366213').then(r => r.json());
+  const rows = await fetch('data/openings.json?v=1797366493').then(r => r.json());
   app.openings = rows.map(([eco, name, moves, epd]) => ({ eco, name, moves, epd }));
   app.epd = new Map(app.openings.map(o => [o.epd, o]));
   if (app.game) { updateOpening(); render(); }
@@ -539,7 +539,7 @@ function reviewSheet() {
 // ---------- library ----------
 const lib = { tab: 'games', q: '' };
 async function getClassics() {
-  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797366213').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
+  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797366493').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
   return app.classics;
 }
 async function renderLibrary() {
@@ -784,7 +784,10 @@ function modal(html, wire) {
 function closeModal() { $('#modal').hidden = true; }
 
 // installed-app support (offline, opens without browser bars); skipped where not allowed
-try { if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.includes('claudeusercontent')) navigator.serviceWorker.register('sw.js'); } catch {}
+try { if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.includes('claudeusercontent')) { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(r => r.update()).catch(() => {});
+    // when a newer version takes over, reload once so the app shows it straight away
+    let reloaded = false; const had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had && !reloaded) { reloaded = true; location.reload(); } }); } } catch {}
 
 window.__app = app; // handy for debugging in the console
 window.__dbg = { onSquare, doMove, takeback, openReview, openReplay, newGame, finishGame, openSheet, closeSheet, reviewGoto, replayGoto, replayAuto };
