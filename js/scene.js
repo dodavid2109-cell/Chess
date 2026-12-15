@@ -2,6 +2,41 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+// The composer tone-maps every pixel, flat colours included. toneComp finds the scene colour that
+// comes out of ACES tone mapping as the exact display colour wanted (paper white, grid grey).
+function acesOut(v) {
+  const e = 1 / 0.6, [r, g, b] = v.map(x => x * e);
+  const i = [0.59719 * r + 0.35458 * g + 0.04823 * b, 0.07600 * r + 0.90834 * g + 0.01566 * b, 0.02840 * r + 0.13383 * g + 0.83777 * b];
+  const f = i.map(x => (x * (x + 0.0245786) - 0.000090537) / (x * (0.983729 * x + 0.4329510) + 0.238081));
+  return [1.60475 * f[0] - 0.53108 * f[1] - 0.07367 * f[2], -0.10208 * f[0] + 1.10813 * f[1] - 0.00605 * f[2], -0.00327 * f[0] - 0.07276 * f[1] + 1.07602 * f[2]];
+}
+export function toneComp(hex) {
+  const want = new THREE.Color(hex); // linear display target
+  const t = [want.r, want.g, want.b]; let L = t.slice();
+  for (let k = 0; k < 60; k++) { const o = acesOut(L); L = L.map((x, j) => Math.max(1e-5, x * (t[j] / Math.max(1e-5, o[j])) ** 0.7)); }
+  return new THREE.Color(L[0], L[1], L[2]);
+}
+
+// Film grain laid over the finished frame, so it sits on pieces, shadows and floor alike.
+const GrainShader = {
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uAmount: { value: 0.06 }, uCell: { value: 1.5 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uAmount, uCell; varying vec2 vUv;
+    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec4 c = texture2D(tDiffuse, vUv);
+      vec2 px = floor(gl_FragCoord.xy / uCell);
+      float n = h(px + floor(uTime * 24.0) * vec2(17.13, 31.7)) + h(px * 1.7 + 3.1) - 1.0;
+      float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+      c.rgb += n * uAmount * (0.55 + 0.45 * (1.0 - lum * 0.6));
+      gl_FragColor = c;
+    }`,
+};
 import * as CANNON from 'cannon-es';
 import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js';
 import { sfx } from './sound.js';
@@ -47,7 +82,7 @@ export class BoardScene {
     container.appendChild(r.domElement);
 
     const s = this.scene = new THREE.Scene();
-    s.background = new THREE.Color(BG);
+    s.background = toneComp(BG);
     const pm = new THREE.PMREMGenerator(r);
     s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     s.environmentIntensity = 0.85;
@@ -67,7 +102,7 @@ export class BoardScene {
     const rim = new THREE.DirectionalLight(0xfff6ea, 0.6); rim.position.set(400, 300, -500); s.add(rim);
 
     // floor that only shows shadows
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.ShadowMaterial({ opacity: 0.16 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), new THREE.ShadowMaterial({ opacity: 0.3 }));
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; s.add(floor);
 
     this.boardGroup = new THREE.Group(); s.add(this.boardGroup);
@@ -81,6 +116,14 @@ export class BoardScene {
     w.defaultContactMaterial.friction = 0.6; w.defaultContactMaterial.restitution = 0.22;
     const ground = new CANNON.Body({ mass: 0, shape: new CANNON.Plane() });
     ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0); w.addBody(ground);
+
+    // render through a composer so the grain covers everything
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    this.composer = new EffectComposer(r, rt);
+    this.composer.addPass(new RenderPass(s, this.camera));
+    this.composer.addPass(new OutputPass());
+    this.grain = new ShaderPass(GrainShader);
+    this.composer.addPass(this.grain);
 
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
@@ -111,13 +154,15 @@ export class BoardScene {
       pts.push(-4 * SQ, 0.05, v, 4 * SQ, 0.05, v, v, 0.05, -4 * SQ, v, 0.05, 4 * SQ);
     }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    g.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xcfcfca })));
+    g.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: toneComp(0xcfcfca) })));
   }
 
   resize() {
     const w = this.container.clientWidth, h = this.container.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
+    this.composer?.setPixelRatio(this.renderer.getPixelRatio()); this.composer?.setSize(w, h);
+    if (this.grain) this.grain.uniforms.uCell.value = Math.max(1, this.renderer.getPixelRatio() * 0.9);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.fitDistance();
   }
@@ -221,7 +266,7 @@ export class BoardScene {
     const m = this.marks; m.clear();
     const fill = (sq, color, op) => {
       const [x, z] = sqToXZ(sq);
-      const q = new THREE.Mesh(new THREE.PlaneGeometry(SQ - 1, SQ - 1), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false }));
+      const q = new THREE.Mesh(new THREE.PlaneGeometry(SQ - 1, SQ - 1), new THREE.MeshBasicMaterial({ color: toneComp(color), transparent: true, opacity: op, depthWrite: false }));
       q.rotation.x = -Math.PI / 2; q.position.set(x, 0.02, z); m.add(q);
     };
     if (last) { fill(last.from, 0xd9d5c6, 0.55); fill(last.to, 0xd9d5c6, 0.8); }
@@ -235,13 +280,13 @@ export class BoardScene {
     }
     if (selected) {
       const [x, z] = sqToXZ(selected);
-      const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(SQ - 2, SQ - 2)), new THREE.LineBasicMaterial({ color: 0x1a1a1a }));
+      const e = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(SQ - 2, SQ - 2)), new THREE.LineBasicMaterial({ color: toneComp(0x1a1a1a) }));
       e.rotation.x = -Math.PI / 2; e.position.set(x, 0.06, z); m.add(e);
     }
     for (const t of targets) {
       const [x, z] = sqToXZ(t.to);
       const geo = t.capture ? new THREE.RingGeometry(SQ * 0.42, SQ * 0.47, 48) : new THREE.CircleGeometry(4.2, 32);
-      const d = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x1a1a1a, transparent: true, opacity: t.capture ? 0.5 : 0.38, depthWrite: false }));
+      const d = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: toneComp(0x1a1a1a), transparent: true, opacity: t.capture ? 0.5 : 0.38, depthWrite: false }));
       d.rotation.x = -Math.PI / 2; d.position.set(x, 0.07, z); m.add(d);
     }
     this.checkSq = check || null;
@@ -445,7 +490,8 @@ export class BoardScene {
       if (m && !this.tweens.size) m.position.y = 1.2 * (0.5 + 0.5 * Math.sin(time * 6));
     }
     this.controls.update();
-    this.renderer.render(this.scene, this.camera);
+    this.grain.uniforms.uTime.value = now / 1000;
+    this.composer.render();
   }
   isMoving() { return this.tweens.size > 0; }
 
