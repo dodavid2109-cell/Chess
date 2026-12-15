@@ -1,10 +1,10 @@
 import { Chess } from 'chess.js';
-import { BoardScene } from './scene.js?v=1797364392';
-import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797364392';
-import { store, download, gameToPgn } from './store.js?v=1797364392';
-import { sfx } from './sound.js?v=1797364392';
-import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797364392';
-import { renderRecord, ratingSeries } from './record.js?v=1797364392';
+import { BoardScene } from './scene.js?v=1797365085';
+import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797365085';
+import { store, download, gameToPgn } from './store.js?v=1797365085';
+import { sfx } from './sound.js?v=1797365085';
+import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797365085';
+import { renderRecord, ratingSeries } from './record.js?v=1797365085';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -48,7 +48,7 @@ function paintGrain() {
   const g = c.getContext('2d'), img = g.createImageData(n, n), d = img.data;
   for (let i = 0; i < d.length; i += 4) {
     const v = Math.abs(Math.random() + Math.random() + Math.random() - 1.5) / 1.5;   // 0..1, most specks faint
-    d[i] = d[i + 1] = d[i + 2] = 20; d[i + 3] = Math.round(v * 38);
+    d[i] = d[i + 1] = d[i + 2] = 20; d[i + 3] = Math.round(v * 24);
   }
   g.putImageData(img, 0, 0);
   const el = $('#grain'); el.style.backgroundImage = `url(${c.toDataURL()})`;
@@ -56,7 +56,7 @@ function paintGrain() {
 }
 
 async function loadOpenings() {
-  const rows = await fetch('data/openings.json?v=1797364392').then(r => r.json());
+  const rows = await fetch('data/openings.json?v=1797365085').then(r => r.json());
   app.openings = rows.map(([eco, name, moves, epd]) => ({ eco, name, moves, epd }));
   app.epd = new Map(app.openings.map(o => [o.epd, o]));
   if (app.game) { updateOpening(); render(); }
@@ -263,6 +263,7 @@ async function playerMove(m) {
 
 async function doMove(m) {
   const g = app.game, c = g.chess;
+  if (app.busy) return null;
   let mv; try { mv = c.move(m); } catch { return null; }
   app.busy = true;
   board.highlight({ last: mv });
@@ -281,16 +282,21 @@ async function doMove(m) {
   return mv;
 }
 
+// Only one engine move can be in flight, and it is only played if the position is still the one
+// the engine was asked about (no takeback, new game or other move happened meanwhile).
 async function engineMove() {
-  const g = app.game; if (!g || g.over || app.mode !== 'play') return;
+  const g = app.game; if (!g || g.over || app.mode !== 'play' || app.thinking || app.busy) return;
   const c = g.chess; if (c.turn() === g.you) return;
   app.thinking = true; render();
-  const t0 = performance.now();
+  const fen = c.fen(), t0 = performance.now();
   const legal = c.moves({ verbose: true }).map(m => m.from + m.to + (m.promotion || ''));
-  const uci = await engine.play(c.fen(), g.elo, legal);
+  let uci = null;
+  try { uci = await engine.play(fen, g.elo, legal); } catch {}
   const wait = 450 - (performance.now() - t0); if (wait > 0) await new Promise(r => setTimeout(r, wait));
   app.thinking = false;
-  if (app.game !== g || app.mode !== 'play' || g.over) return;
+  if (app.game !== g || g.over || c.fen() !== fen) { render(); return; }
+  if (app.mode !== 'play') { render(); return; }            // picked up again when you return to the game
+  if (!uci || !legal.includes(uci)) uci = legal[0];
   await doMove({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
 }
 
@@ -533,7 +539,7 @@ function reviewSheet() {
 // ---------- library ----------
 const lib = { tab: 'games', q: '' };
 async function getClassics() {
-  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797364392').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
+  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797365085').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
   return app.classics;
 }
 async function renderLibrary() {
@@ -781,4 +787,4 @@ function closeModal() { $('#modal').hidden = true; }
 try { if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.includes('claudeusercontent')) navigator.serviceWorker.register('sw.js'); } catch {}
 
 window.__app = app; // handy for debugging in the console
-window.__dbg = { onSquare, doMove, openReview, openReplay, newGame, finishGame, openSheet, closeSheet, reviewGoto, replayGoto, replayAuto };
+window.__dbg = { onSquare, doMove, takeback, openReview, openReplay, newGame, finishGame, openSheet, closeSheet, reviewGoto, replayGoto, replayAuto };

@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
-import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797364392';
-import { sfx } from './sound.js?v=1797364392';
+import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797365085';
+import { sfx } from './sound.js?v=1797365085';
 
 const toneComp = hex => new THREE.Color(hex);
 
@@ -510,8 +510,9 @@ export class BoardScene {
   }
 
   async topple(sq) {
-    // checkmate: the beaten king tips over where it stands
-    const k = this.pieces.get(sq); if (!k) return;
+    // checkmate: the beaten king tips over where it stands (only ever a king)
+    let k = this.pieces.get(sq);
+    if (!k || k.userData.type !== 'k') return;
     this.pieces.delete(sq); this.toppledSq = sq;
     const body = this.bodyFor(k);
     this.poseBody(body, k.position.x, 0.2, k.position.z, k.quaternion);

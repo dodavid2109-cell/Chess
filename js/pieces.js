@@ -121,7 +121,8 @@ function latheFromProfile(pts) {
   const closed = pts[0][0] > 0.01; // a ring's loop does not touch the axis
   let P = pts.map(([r, z]) => new THREE.Vector2(r, z));
   if (closed) P.push(P[0].clone());
-  if ((area > 0) === closed) P.reverse();
+  // faces point outward when the loop runs counter-clockwise (outer wall going up)
+  if (closed ? area < 0 : area <= 0) P.reverse();
   const out = [];
   const n = P.length;
   for (let i = 0; i < n; i++) {
@@ -155,8 +156,8 @@ let cache = null;
 export async function loadPieceKit() {
   if (cache) return cache;
   const [profiles, meshes] = await Promise.all([
-    fetch('assets/profiles.json?v=1797364392').then(r => r.json()),
-    fetch('assets/meshes.json?v=1797364392').then(r => r.json()),
+    fetch('assets/profiles.json?v=1797365085').then(r => r.json()),
+    fetch('assets/meshes.json?v=1797365085').then(r => r.json()),
   ]);
   const geos = {};
   for (const [k, pts] of Object.entries(profiles)) {
