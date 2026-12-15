@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
-import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797358773';
-import { sfx } from './sound.js?v=1797358773';
+import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797359095';
+import { sfx } from './sound.js?v=1797359095';
 
 const toneComp = hex => new THREE.Color(hex);
 
@@ -361,15 +361,23 @@ export class BoardScene {
   }
 
   async promote(sq, type, color) {
+    // The pawn that reached the last rank is lifted off and tossed onto its own side's heap,
+    // then the new piece descends onto the square; a queen's bars spin into place as it lands.
     const old = this.pieces.get(sq);
+    if (old) { this.pieces.delete(sq); this.launch(old, [0, 0]); }
     const np = this.makePiece(type, color, sq);
-    this.placeAt(np, sq); np.scale.setScalar(0.001); this.pieceGroup.add(np);
+    this.placeAt(np, sq); this.pieceGroup.add(np);
+    np.position.y = 140;
     sfx.promote();
-    await this.tween(700, t => {
-      if (old) { old.scale.setScalar(Math.max(0.001, PS * (1 - ease(t)))); old.position.y = 30 * ease(t); }
-      np.scale.setScalar(Math.max(0.001, PS * easeOut(clamp01((t - 0.25) / 0.75))));
+    await sleep(260 / this.animSpeed);
+    const bars = np.userData.parts.filter(p => p.name.startsWith('totem_bar'));
+    await this.tween(900, t => {
+      const e = easeOut(t);
+      np.position.y = 140 * (1 - e);
+      bars.forEach((b, i) => { b.rotation.y = b.userData.baseRotY + (i % 2 ? 1 : -1) * Math.PI * 2 * (1 - e); });
     });
-    if (old) this.pieceGroup.remove(old);
+    np.position.y = 0; this.restParts(np.userData.parts);
+    sfx.land(this.sides[color], type);
   }
 
   // ---------- physics: captured pieces clatter off the board ----------
@@ -436,11 +444,14 @@ export class BoardScene {
     let seed = 7;
     const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     let iw = 0, ib = 0;
+    const out = [];
     for (const mv of hist) {
-      if (!mv.captured) continue;
-      const color = mv.color === 'w' ? 'b' : 'w';
+      if (mv.captured) out.push([mv.captured, mv.color === 'w' ? 'b' : 'w']);
+      if (mv.promotion) out.push(['p', mv.color]);           // the promoted pawn left the board too
+    }
+    for (const [type, color] of out) {
       const k = color === 'w' ? iw++ : ib++;
-      const p = this.makePiece(mv.captured, color, 'a1');
+      const p = this.makePiece(type, color, 'a1');
       this.pieceGroup.add(p);
       const side = color === 'w' ? -1 : 1;
       const body = this.bodyFor(p);
