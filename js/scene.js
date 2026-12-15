@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
-import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797361145';
-import { sfx } from './sound.js?v=1797361145';
+import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797363487';
+import { sfx } from './sound.js?v=1797363487';
 
 const toneComp = hex => new THREE.Color(hex);
 
@@ -162,7 +162,7 @@ export class BoardScene {
       const sp = new THREE.Spherical(sph0.radius + (sph1.radius - sph0.radius) * e, sph0.phi + (sph1.phi - sph0.phi) * e, sph0.theta + dth * e);
       this.camera.position.setFromSpherical(sp);
       this.controls.target.lerpVectors(t0, target, e);
-    });
+    }, 'camera');
   }
 
   setSides(sides) { this.sides = sides; }
@@ -199,11 +199,13 @@ export class BoardScene {
   }
 
   clearFallen() {
+    this.toppledSq = null;
     for (const f of this.fallen) { this.pieceGroup.remove(f.obj); this.world.removeBody(f.body); }
     this.fallen = [];
   }
 
   setPosition(chess, { clearFallen = true } = {}) {
+    this.finishTweens();
     for (const p of this.pieces.values()) this.pieceGroup.remove(p);
     this.pieces.clear();
     const b = chess.board();
@@ -218,6 +220,7 @@ export class BoardScene {
 
   // Rebuild only the pieces that differ (used when stepping backwards in a replay)
   syncTo(chess) {
+    this.finishTweens();
     this.restoreFallen(chess);
     const want = new Map();
     for (const row of chess.board()) for (const c of row) if (c) want.set(c.square, c);
@@ -225,7 +228,7 @@ export class BoardScene {
       const w = want.get(sq);
       if (!w || w.type !== p.userData.type || w.color !== p.userData.color) { this.pieceGroup.remove(p); this.pieces.delete(sq); }
     }
-    for (const [sq, c] of want) if (!this.pieces.has(sq)) {
+    for (const [sq, c] of want) if (!this.pieces.has(sq) && sq !== this.toppledSq) {
       const p = this.makePiece(c.type, c.color, sq); this.placeAt(p, sq); this.pieceGroup.add(p);
       p.scale.setScalar(0.001); this.tween(260, t => p.scale.setScalar(Math.max(0.001, PS * easeOut(t))));
     }
@@ -263,13 +266,36 @@ export class BoardScene {
   }
 
   // ---------- animation ----------
-  tween(ms, fn) {
-    return new Promise(res => this.tweens.add({ t0: performance.now(), ms: ms / this.animSpeed, fn, res }));
+  tween(ms, fn, kind = 'piece') {
+    return new Promise(res => this.tweens.add({ t0: performance.now(), ms: ms / this.animSpeed, fn, res, kind }));
+  }
+
+  // Jump every piece animation to its end at once (the camera keeps gliding). Any move still in
+  // flight sees the new epoch and stops before doing anything more, so nothing is left behind.
+  finishTweens() {
+    this.epoch = (this.epoch || 0) + 1;
+    for (const tw of [...this.tweens]) if (tw.kind === 'piece') { tw.fn(1); this.tweens.delete(tw); tw.res(); }
+  }
+
+  // Make the board match the position exactly: right piece on every square, nothing extra.
+  reconcile(chess) {
+    const want = new Map();
+    for (const row of chess.board()) for (const c of row) if (c) want.set(c.square, c);
+    for (const [sq, p] of [...this.pieces]) {
+      const w = want.get(sq);
+      if (!w || w.type !== p.userData.type || w.color !== p.userData.color || p.userData.square !== sq) { this.pieceGroup.remove(p); this.pieces.delete(sq); }
+      else { const [x, z] = sqToXZ(sq); p.position.set(x, 0, z); p.scale.setScalar(PS); this.restParts(p.userData.parts); }
+    }
+    for (const [sq, c] of want) if (!this.pieces.has(sq) && sq !== this.toppledSq) { const p = this.makePiece(c.type, c.color, sq); this.placeAt(p, sq); this.pieceGroup.add(p); }
+    // anything drawn that is neither on a square nor in a heap is a leftover: remove it
+    const keep = new Set([...this.pieces.values(), ...this.fallen.map(f => f.obj)]);
+    for (const o of [...this.pieceGroup.children]) if (!keep.has(o)) this.pieceGroup.remove(o);
   }
 
   async animateMove(mv, { promoteTo } = {}) {
     const p = this.pieces.get(mv.from);
     if (!p) return;
+    const epoch = this.epoch || 0;
     const [x0, z0] = sqToXZ(mv.from), [x1, z1] = sqToXZ(mv.to);
     const flags = mv.flags || '';
     let victimSq = null;
@@ -304,6 +330,7 @@ export class BoardScene {
     if (victim && !launched) this.launch(victim, [x1 - x0, z1 - z0]);
     sfx.land(this.sides[p.userData.color], type);
     if (castleP) await castleP;
+    if ((this.epoch || 0) !== epoch) return;
     if (promoteTo) await this.promote(mv.to, promoteTo, p.userData.color);
   }
 
@@ -369,7 +396,9 @@ export class BoardScene {
     this.placeAt(np, sq); this.pieceGroup.add(np);
     np.position.y = 140;
     sfx.promote();
+    const epoch = this.epoch || 0;
     await sleep(260 / this.animSpeed);
+    if ((this.epoch || 0) !== epoch) { np.position.y = 0; return; }
     const bars = np.userData.parts.filter(p => p.name.startsWith('totem_bar'));
     await this.tween(900, t => {
       const e = easeOut(t);
@@ -464,7 +493,7 @@ export class BoardScene {
     if (chess.isCheckmate()) {
       for (const row of chess.board()) for (const c of row) if (c && c.type === 'k' && c.color === chess.turn()) {
         const k = this.pieces.get(c.square); if (!k) continue;
-        this.pieces.delete(c.square);
+        this.pieces.delete(c.square); this.toppledSq = c.square;
         const body = this.bodyFor(k);
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, rnd() * Math.PI * 2, 0, 'YXZ'));
         this.poseBody(body, k.position.x, 14, k.position.z, q);
@@ -483,7 +512,7 @@ export class BoardScene {
   async topple(sq) {
     // checkmate: the beaten king tips over where it stands
     const k = this.pieces.get(sq); if (!k) return;
-    this.pieces.delete(sq);
+    this.pieces.delete(sq); this.toppledSq = sq;
     const body = this.bodyFor(k);
     this.poseBody(body, k.position.x, 0.2, k.position.z, k.quaternion);
     const a = Math.random() * Math.PI * 2;

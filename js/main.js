@@ -1,10 +1,10 @@
 import { Chess } from 'chess.js';
-import { BoardScene } from './scene.js?v=1797361145';
-import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797361145';
-import { store, download, gameToPgn } from './store.js?v=1797361145';
-import { sfx } from './sound.js?v=1797361145';
-import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797361145';
-import { renderRecord, ratingSeries } from './record.js?v=1797361145';
+import { BoardScene } from './scene.js?v=1797363487';
+import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797363487';
+import { store, download, gameToPgn } from './store.js?v=1797363487';
+import { sfx } from './sound.js?v=1797363487';
+import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797363487';
+import { renderRecord, ratingSeries } from './record.js?v=1797363487';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -58,7 +58,7 @@ function paintGrain() {
 }
 
 async function loadOpenings() {
-  const rows = await fetch('data/openings.json?v=1797361145').then(r => r.json());
+  const rows = await fetch('data/openings.json?v=1797363487').then(r => r.json());
   app.openings = rows.map(([eco, name, moves, epd]) => ({ eco, name, moves, epd }));
   app.epd = new Map(app.openings.map(o => [o.epd, o]));
   if (app.game) { updateOpening(); render(); }
@@ -270,8 +270,14 @@ async function doMove(m) {
   board.highlight({ last: mv });
   render(); setCaption();
   await board.animateMove(mv, { promoteTo: mv.promotion });
-  board.highlight({ last: mv, check: checkSquare(c) });
   app.busy = false;
+  if (app.mode !== 'play' || app.game !== g) {                                     // left the game mid-move
+    updateOpening(); persistCurrent();
+    if (c.isGameOver() && !g.over) await finishGame();
+    return mv;
+  }
+  board.reconcile(c);
+  board.highlight({ last: mv, check: checkSquare(c) });
   updateOpening(); persistCurrent(); render();
   if (c.isGameOver()) await finishGame();
   return mv;
@@ -300,7 +306,7 @@ async function finishGame(resigned = false) {
   await store.putGame(record);
   await store.set('current', { ...record, over: true });
   setCaption(); render();
-  if (c.isCheckmate()) await board.topple(checkSquare(c) || kingSquare(c, c.turn()));
+  if (c.isCheckmate() && app.mode === 'play') await board.topple(checkSquare(c) || kingSquare(c, c.turn()));
   const youWon = (g.result === '1-0' && g.you === 'w') || (g.result === '0-1' && g.you === 'b');
   const word = g.result === '1/2-1/2' ? 'Draw' : youWon ? 'You won' : 'You lost';
   modal(`<h2>${word}</h2><p class="mute">${esc(g.termination)} · ${g.result}</p>
@@ -458,17 +464,27 @@ async function openReview(id) {
   render();
 }
 function reviewChessAt(g, idx) { const c = new Chess(g.startFen || undefined); for (let i = 0; i <= idx; i++) c.move(g.moves[i]); return c; }
+// Stepping through a game. A new step while a move is still animating first snaps that move to
+// its end, so two animations never overlap; after every step the board is checked against the
+// position so no piece can be left behind or doubled.
+let navSeq = 0;
 async function reviewGoto(idx, instant = false) {
   const g = app.review; if (!g) return;
+  const seq = ++navSeq;
+  if (app.busy) { board.finishTweens(); app.busy = false; instant = true; }
   idx = Math.max(-1, Math.min(g.moves.length - 1, idx));
   if (!instant && idx === g.idx + 1) {
     const c = reviewChessAt(g, g.idx); const mv = c.move(g.moves[idx]);
     g.idx = idx; render();
-    app.busy = true; await board.animateMove(mv, { promoteTo: mv.promotion }); app.busy = false;
+    app.busy = true; await board.animateMove(mv, { promoteTo: mv.promotion });
+    if (seq !== navSeq) return;
+    app.busy = false;
+    board.reconcile(c);
     board.highlight({ last: mv, check: checkSquare(c) });
   } else {
     const c = reviewChessAt(g, idx); g.idx = idx;
-    if (instant) board.setPosition(c); else board.syncTo(c);
+    board.syncTo(c);
+    board.reconcile(c);
     board.highlight({ last: lastMove(c), check: checkSquare(c) });
     render();
   }
@@ -519,7 +535,7 @@ function reviewSheet() {
 // ---------- library ----------
 const lib = { tab: 'games', q: '' };
 async function getClassics() {
-  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797361145').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
+  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797363487').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
   return app.classics;
 }
 async function renderLibrary() {
@@ -612,17 +628,22 @@ function openReplay(item) {
 }
 function replayChessAt(r, idx) { const c = new Chess(r.startFen || undefined); for (let i = 0; i <= idx; i++) c.move(r.moves[i]); return c; }
 async function replayGoto(idx, instant = false) {
-  const r = app.replay; if (!r || app.busy) return;
+  const r = app.replay; if (!r) return;
+  const seq = ++navSeq;
+  if (app.busy) { board.finishTweens(); app.busy = false; instant = true; }
   idx = Math.max(-1, Math.min(r.moves.length - 1, idx));
   if (!instant && idx === r.idx + 1) {
     const c = replayChessAt(r, r.idx); const mv = c.move(r.moves[idx]);
     r.idx = idx; render();
-    app.busy = true; await board.animateMove(mv, { promoteTo: mv.promotion }); app.busy = false;
+    app.busy = true; await board.animateMove(mv, { promoteTo: mv.promotion });
+    if (seq !== navSeq) return;
+    app.busy = false;
+    board.reconcile(c);
     board.highlight({ last: mv, check: checkSquare(c) });
     if (c.isCheckmate() && idx === r.moves.length - 1) board.topple(checkSquare(c));
   } else {
     const c = replayChessAt(r, idx); r.idx = idx;
-    board.syncTo(c); board.highlight({ last: lastMove(c), check: checkSquare(c) });
+    board.syncTo(c); board.reconcile(c); board.highlight({ last: lastMove(c), check: checkSquare(c) });
     render();
   }
   if (app.settings.token) masters();
@@ -732,8 +753,10 @@ function renderSettings() {
   };
   panel.querySelectorAll('#st-side [data-s]').forEach(b => b.onclick = () => {
     s.whiteSide = b.dataset.s; saveSettings(); applySides(); mark();
-    if (app.mode === 'play') board.setPosition(app.game.chess, { clearFallen: true });
-    board.highlight({ last: lastMove(app.game.chess), check: checkSquare(app.game.chess) });
+    // redraw whatever is on the board in the new materials
+    const c = app.mode === 'review' ? reviewChessAt(app.review, app.review.idx) : app.mode === 'replay' ? replayChessAt(app.replay, app.replay.idx) : app.game.chess;
+    board.setPosition(c);
+    board.highlight({ last: lastMove(c), check: checkSquare(c) });
   });
   panel.querySelectorAll('#st-speed [data-v]').forEach(b => b.onclick = () => { s.speed = +b.dataset.v; board.animSpeed = s.speed; saveSettings(); mark(); });
   panel.querySelectorAll('#st-sound [data-v]').forEach(b => b.onclick = () => { s.sound = !!+b.dataset.v; sfx.enabled = s.sound; saveSettings(); mark(); });
@@ -760,4 +783,4 @@ function closeModal() { $('#modal').hidden = true; }
 try { if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.includes('claudeusercontent')) navigator.serviceWorker.register('sw.js'); } catch {}
 
 window.__app = app; // handy for debugging in the console
-window.__dbg = { onSquare, doMove, openReview, openReplay, newGame, finishGame, openSheet, closeSheet };
+window.__dbg = { onSquare, doMove, openReview, openReplay, newGame, finishGame, openSheet, closeSheet, reviewGoto, replayGoto, replayAuto };
