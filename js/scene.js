@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
-import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797357576';
-import { sfx } from './sound.js?v=1797357576';
+import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797358030';
+import { sfx } from './sound.js?v=1797358030';
 
 const toneComp = hex => new THREE.Color(hex);
 
@@ -206,18 +206,19 @@ export class BoardScene {
   setPosition(chess, { clearFallen = true } = {}) {
     for (const p of this.pieces.values()) this.pieceGroup.remove(p);
     this.pieces.clear();
-    if (clearFallen) this.clearFallen();
     const b = chess.board();
     for (let r = 0; r < 8; r++) for (let f = 0; f < 8; f++) {
       const c = b[r][f]; if (!c) continue;
       const p = this.makePiece(c.type, c.color, c.square);
       this.placeAt(p, c.square); this.pieceGroup.add(p);
     }
+    if (clearFallen) this.restoreFallen(chess);
     this.highlight({});
   }
 
   // Rebuild only the pieces that differ (used when stepping backwards in a replay)
   syncTo(chess) {
+    this.restoreFallen(chess);
     const want = new Map();
     for (const row of chess.board()) for (const c of row) if (c) want.set(c.square, c);
     for (const [sq, p] of [...this.pieces]) {
@@ -373,18 +374,35 @@ export class BoardScene {
 
   // ---------- physics: captured pieces clatter off the board ----------
   bodyFor(p) {
+    // The body's origin sits at the piece's centre of mass (not its base), so a piece tips and
+    // rolls like a real object instead of righting itself like a weeble.
     const t = p.userData.type;
-    const body = new CANNON.Body({ mass: 1, linearDamping: 0.2, angularDamping: 0.35, allowSleep: true, sleepSpeedLimit: 6, sleepTimeLimit: 0.6 });
     const k = PS;
-    const V = (x, y, z) => new CANNON.Vec3(x * k, y * k, z * k);
+    const hc = { p: 15, r: 21, n: 22, b: 22, q: 24, k: 24 }[t] * k;
+    const body = new CANNON.Body({ mass: 1, linearDamping: 0.35, angularDamping: 0.5, allowSleep: true, sleepSpeedLimit: 6, sleepTimeLimit: 0.6 });
+    body.hc = hc;
+    const V = (x, y, z) => new CANNON.Vec3(x * k, y * k - hc, z * k);
     const cyl = (r, h, y) => body.addShape(new CANNON.Cylinder(r * k, r * k, h * k, 14), V(0, y, 0));
     if (t === 'p') { cyl(18, 3.2, 1.6); cyl(9, 18, 14); body.addShape(new CANNON.Sphere(7.7 * k), V(0, 30, 0)); }
     else if (t === 'r') cyl(11.5, 42, 21);
     else if (t === 'n') cyl(11, 44, 22);
     else if (t === 'b') { cyl(17.5, 3.4, 1.7); body.addShape(new CANNON.Cylinder(9 * k, 19 * k, 44 * k, 14), V(0, 24, 0)); }
-    else if (t === 'q') { body.addShape(new CANNON.Box(V(10, 24, 10)), V(0, 24, 0)); }
-    else if (t === 'k') { cyl(21, 4, 2); body.addShape(new CANNON.Box(V(10.7, 24, 2.7)), V(0, 28, 0)); }
+    else if (t === 'q') { body.addShape(new CANNON.Box(new CANNON.Vec3(10 * k, 24 * k, 10 * k)), V(0, 24, 0)); }
+    else if (t === 'k') { cyl(21, 4, 2); body.addShape(new CANNON.Box(new CANNON.Vec3(10.7 * k, 24 * k, 2.7 * k)), V(0, 28, 0)); }
     return body;
+  }
+
+  // place a body so the piece's base is at (x, y, z) with orientation q
+  poseBody(body, x, y, z, q) {
+    body.quaternion.set(q.x, q.y, q.z, q.w);
+    const up = new THREE.Vector3(0, body.hc, 0).applyQuaternion(q);
+    body.position.set(x + up.x, y + up.y, z + up.z);
+  }
+  syncFallen(f) {
+    const q = f.body.quaternion;
+    f.obj.quaternion.set(q.x, q.y, q.z, q.w);
+    const down = new THREE.Vector3(0, -f.body.hc, 0).applyQuaternion(f.obj.quaternion);
+    f.obj.position.set(f.body.position.x + down.x, f.body.position.y + down.y, f.body.position.z + down.z);
   }
 
   launch(p, dir) {
@@ -395,11 +413,10 @@ export class BoardScene {
     const T = 0.62;
     const start = p.position.clone();
     const body = this.bodyFor(p);
-    body.position.set(start.x, start.y + 0.5, start.z);
-    body.quaternion.set(p.quaternion.x, p.quaternion.y, p.quaternion.z, p.quaternion.w);
+    this.poseBody(body, start.x, start.y + 0.5, start.z, p.quaternion);
     body.velocity.set((target.x - start.x) / T, 0.5 * G * T, (target.z - start.z) / T);
-    // spin about a horizontal axis so it lands on its side and rattles
-    const ax = Math.random() * Math.PI * 2, spin = 9 + Math.random() * 7;
+    // spin hard about a horizontal axis so it comes down on its side and rattles to a stop
+    const ax = Math.random() * Math.PI * 2, spin = 14 + Math.random() * 8;
     body.angularVelocity.set(Math.cos(ax) * spin, (Math.random() - 0.5) * 5, Math.sin(ax) * spin);
     this.world.addBody(body);
     let lastHit = 0;
@@ -408,7 +425,48 @@ export class BoardScene {
       const now = performance.now();
       if (v > 120 && now - lastHit > 70) { lastHit = now; sfx.clatter(this.sides[p.userData.color], Math.min(1, v / 1400)); }
     });
-    this.fallen.push({ obj: p, body });
+    this.fallen.push({ obj: p, body, t0: performance.now() });
+  }
+
+  // Lay out every piece captured so far, scattered on its side beside the board, at rest.
+  // Each heap is settled by running the physics ahead of time, so it appears already still.
+  restoreFallen(chess) {
+    this.clearFallen();
+    const hist = chess.history({ verbose: true });
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    let iw = 0, ib = 0;
+    for (const mv of hist) {
+      if (!mv.captured) continue;
+      const color = mv.color === 'w' ? 'b' : 'w';
+      const k = color === 'w' ? iw++ : ib++;
+      const p = this.makePiece(mv.captured, color, 'a1');
+      this.pieceGroup.add(p);
+      const side = color === 'w' ? -1 : 1;
+      const body = this.bodyFor(p);
+      const x = side * (4 * SQ + 40 + rnd() * 50), z = -3.2 * SQ + (k % 8) * 0.8 * SQ + (rnd() - 0.5) * 24;
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2 * (0.8 + rnd() * 0.4), rnd() * Math.PI * 2, (rnd() - 0.5) * 0.6, 'YXZ'));
+      this.poseBody(body, x, 20 + k * 3, z, q);
+      this.world.addBody(body);
+      this.fallen.push({ obj: p, body });
+    }
+    if (chess.isCheckmate()) {
+      for (const row of chess.board()) for (const c of row) if (c && c.type === 'k' && c.color === chess.turn()) {
+        const k = this.pieces.get(c.square); if (!k) continue;
+        this.pieces.delete(c.square);
+        const body = this.bodyFor(k);
+        const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, rnd() * Math.PI * 2, 0, 'YXZ'));
+        this.poseBody(body, k.position.x, 14, k.position.z, q);
+        this.world.addBody(body); this.fallen.push({ obj: k, body });
+      }
+    }
+    for (let i = 0; i < 480; i++) this.world.step(1 / 120);
+    for (const f of this.fallen) {
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(new THREE.Quaternion(f.body.quaternion.x, f.body.quaternion.y, f.body.quaternion.z, f.body.quaternion.w));
+      if (up.y > 0.75) { const a = rnd() * Math.PI * 2; f.body.wakeUp(); f.body.angularVelocity.set(Math.cos(a) * 11, 0, Math.sin(a) * 11); f.body.velocity.y = 150; }
+    }
+    for (let i = 0; i < 480; i++) this.world.step(1 / 120);
+    for (const f of this.fallen) { this.syncFallen(f); f.tips = 9; }
   }
 
   async topple(sq) {
@@ -416,14 +474,13 @@ export class BoardScene {
     const k = this.pieces.get(sq); if (!k) return;
     this.pieces.delete(sq);
     const body = this.bodyFor(k);
-    body.position.set(k.position.x, 0.2, k.position.z);
-    body.quaternion.set(k.quaternion.x, k.quaternion.y, k.quaternion.z, k.quaternion.w);
+    this.poseBody(body, k.position.x, 0.2, k.position.z, k.quaternion);
     const a = Math.random() * Math.PI * 2;
     body.angularVelocity.set(Math.cos(a) * 2.4, 0, Math.sin(a) * 2.4);
     body.velocity.set(Math.cos(a + Math.PI / 2) * 60, 120, Math.sin(a + Math.PI / 2) * 60);
     this.world.addBody(body);
     body.addEventListener('collide', e => { if (Math.abs(e.contact.getImpactVelocityAlongNormal()) > 120) sfx.clatter(this.sides[k.userData.color], 0.8); });
-    this.fallen.push({ obj: k, body });
+    this.fallen.push({ obj: k, body, t0: performance.now() });
     await sleep(1600);
   }
 
@@ -439,7 +496,19 @@ export class BoardScene {
     if (this.fallen.length) {
       this.world.step(1 / 120, dt, 6);
       for (const f of this.fallen) {
-        f.obj.position.copy(f.body.position); f.obj.quaternion.copy(f.body.quaternion);
+        this.syncFallen(f);
+        // a captured piece that came to rest standing up gets tipped onto its side
+        const slow = f.body.velocity.length() < 25 && f.body.angularVelocity.length() < 0.6;
+        if (slow && (f.tips || 0) < 4 && performance.now() - (f.t0 || 0) > 900) {
+          const up = new THREE.Vector3(0, 1, 0).applyQuaternion(f.obj.quaternion);
+          if (up.y > 0.75) {
+            f.tips = (f.tips || 0) + 1; f.t0 = performance.now();
+            const a = Math.random() * Math.PI * 2;
+            f.body.wakeUp();
+            f.body.angularVelocity.set(Math.cos(a) * 11, 0, Math.sin(a) * 11);
+            f.body.velocity.set(0, 150, 0);
+          } else f.tips = 9;
+        }
       }
     }
     // idle: the floating rings breathe a little on their hidden magnets
