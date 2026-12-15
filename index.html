@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Orbital Chess · daviddavid</title>
+<meta name="description" content="David David's Orbital chess set, playable in 3D against Stockfish.">
+<meta name="theme-color" content="#f4f4f1">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/three.module.js",
+  "three/addons/": "./vendor/three/addons/",
+  "chess.js": "./vendor/chess.js",
+  "cannon-es": "./vendor/cannon-es.js"
+} }
+</script>
+</head>
+<body>
+<div id="app">
+  <header id="top">
+    <button class="wordmark" data-view="play">ORBITAL<span>CHESS</span></button>
+    <nav>
+      <button data-view="play" class="on">Play</button>
+      <button data-view="library">Library</button>
+      <button data-view="record">Record</button>
+      <button data-view="settings">Settings</button>
+    </nav>
+  </header>
+  <main id="stage">
+    <div id="caption"></div>
+    <div id="loading">Loading the set…</div>
+    <div class="grain"></div>
+  </main>
+  <aside id="panel"></aside>
+</div>
+<div id="modal" hidden><div class="sheet"></div></div>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
