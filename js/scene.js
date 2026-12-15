@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
-import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797365085';
-import { sfx } from './sound.js?v=1797365085';
+import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797366213';
+import { sfx } from './sound.js?v=1797366213';
 
 const toneComp = hex => new THREE.Color(hex);
 
@@ -221,7 +221,6 @@ export class BoardScene {
   // Rebuild only the pieces that differ (used when stepping backwards in a replay)
   syncTo(chess) {
     this.finishTweens();
-    this.restoreFallen(chess);
     const want = new Map();
     for (const row of chess.board()) for (const c of row) if (c) want.set(c.square, c);
     for (const [sq, p] of [...this.pieces]) {
@@ -232,6 +231,7 @@ export class BoardScene {
       const p = this.makePiece(c.type, c.color, sq); this.placeAt(p, sq); this.pieceGroup.add(p);
       p.scale.setScalar(0.001); this.tween(260, t => p.scale.setScalar(Math.max(0.001, PS * easeOut(t))));
     }
+    this.restoreFallen(chess);   // after the squares are right, so the mated king is the real king
   }
 
   // ---------- marks ----------
@@ -492,7 +492,9 @@ export class BoardScene {
     }
     if (chess.isCheckmate()) {
       for (const row of chess.board()) for (const c of row) if (c && c.type === 'k' && c.color === chess.turn()) {
-        const k = this.pieces.get(c.square); if (!k) continue;
+        let k = this.pieces.get(c.square);
+        if (k && (k.userData.type !== 'k' || k.userData.color !== c.color)) { this.pieceGroup.remove(k); k = null; }
+        if (!k) { k = this.makePiece('k', c.color, c.square); this.placeAt(k, c.square); this.pieceGroup.add(k); }
         this.pieces.delete(c.square); this.toppledSq = c.square;
         const body = this.bodyFor(k);
         const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2, rnd() * Math.PI * 2, 0, 'YXZ'));
