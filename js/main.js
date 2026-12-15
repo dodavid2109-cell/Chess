@@ -1,10 +1,10 @@
 import { Chess } from 'chess.js';
-import { BoardScene } from './scene.js?v=1797359095';
-import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797359095';
-import { store, download, gameToPgn } from './store.js?v=1797359095';
-import { sfx } from './sound.js?v=1797359095';
-import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797359095';
-import { renderRecord, ratingSeries } from './record.js?v=1797359095';
+import { BoardScene } from './scene.js?v=1797359239';
+import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797359239';
+import { store, download, gameToPgn } from './store.js?v=1797359239';
+import { sfx } from './sound.js?v=1797359239';
+import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797359239';
+import { renderRecord, ratingSeries } from './record.js?v=1797359239';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -56,7 +56,7 @@ function paintGrain() {
 }
 
 async function loadOpenings() {
-  const rows = await fetch('data/openings.json?v=1797359095').then(r => r.json());
+  const rows = await fetch('data/openings.json?v=1797359239').then(r => r.json());
   app.openings = rows.map(([eco, name, moves, epd]) => ({ eco, name, moves, epd }));
   app.epd = new Map(app.openings.map(o => [o.epd, o]));
   if (app.game) { updateOpening(); render(); }
@@ -495,7 +495,7 @@ function renderReview() {
 // ---------- library ----------
 const lib = { tab: 'games', q: '' };
 async function getClassics() {
-  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797359095').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
+  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797359239').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
   return app.classics;
 }
 async function renderLibrary() {
@@ -735,7 +735,10 @@ function renderSettings() {
 // ---------- modal ----------
 function modal(html, wire) {
   const m = $('#modal'); m.hidden = false; const s = $('.sheet', m); s.innerHTML = html; wire && wire(s);
-  m.onclick = e => { if (e.target === m) closeModal(); };
+  // the tap that opened the modal (e.g. on the board, for a promotion) also fires a click right
+  // after; ignore that one, or the modal closes the instant it appears
+  const opened = performance.now();
+  m.onclick = e => { if (e.target === m && performance.now() - opened > 500) closeModal(); };
 }
 function closeModal() { $('#modal').hidden = true; }
 
