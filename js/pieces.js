@@ -1,51 +1,12 @@
 // Builds David's Orbital chess pieces from the Rhino model.
 // Round parts (rings, hubs, sphere, spine) are revolved from their exact Rhino profiles;
-// the rest (rook, knight, cloak, queen bars, king monolith) come from orbital.glb.
+// the rest (rook, knight, cloak, queen bars, king monolith) come from meshes.json.
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { toCreasedNormals, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const LATHE_SEGMENTS = 96;
 
 // ---------- materials ----------
-function woodTexture(seed = 1) {
-  // light olive wood: cream to honey base, dark wandering streaks, grain runs up the piece
-  const w = 1024, h = 1024;
-  const c = document.createElement('canvas'); c.width = w; c.height = h;
-  const g = c.getContext('2d');
-  let s = seed * 9301 + 49297;
-  const rnd = () => ((s = (s * 9301 + 49297) % 233280) / 233280);
-  const base = g.createLinearGradient(0, 0, w, 0);
-  base.addColorStop(0, '#dcae68'); base.addColorStop(0.5, '#cf9a52'); base.addColorStop(1, '#dbab63');
-  g.fillStyle = base; g.fillRect(0, 0, w, h);
-  // broad warm bands
-  for (let i = 0; i < 26; i++) {
-    const x = rnd() * w, bw = 20 + rnd() * 90;
-    g.fillStyle = `rgba(${150 + rnd() * 40 | 0},${95 + rnd() * 30 | 0},${40 + rnd() * 20 | 0},${0.08 + rnd() * 0.14})`;
-    g.fillRect(x, 0, bw, h);
-  }
-  // dark streaks that wander (figure of olive wood)
-  for (let i = 0; i < 95; i++) {
-    let x = rnd() * w; const amp = 10 + rnd() * 70, freq = 1 + rnd() * 3, ph = rnd() * 6.28;
-    const lw = 0.6 + rnd() * (rnd() < 0.2 ? 7 : 2.4);
-    const a = 0.25 + rnd() * 0.55;
-    g.strokeStyle = `rgba(${55 + rnd() * 40 | 0},${32 + rnd() * 20 | 0},${14 + rnd() * 10 | 0},${a})`;
-    g.lineWidth = lw; g.beginPath();
-    for (let y = 0; y <= h; y += 8) {
-      const xx = x + Math.sin(y / h * Math.PI * 2 * freq + ph) * amp + Math.sin(y / 37 + ph) * 2;
-      y === 0 ? g.moveTo(xx, y) : g.lineTo(xx, y);
-    }
-    g.stroke();
-  }
-  // fine pores
-  const img = g.getImageData(0, 0, w, h), d = img.data;
-  for (let i = 0; i < d.length; i += 4) { const n = (rnd() - 0.5) * 14; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
-  g.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8;
-  return t;
-}
-
 function brushedTexture() {
   // fine vertical brushing for the aluminium roughness
   const w = 256, h = 512, c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -57,16 +18,50 @@ function brushedTexture() {
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
 }
 
+// Solid olive wood: the grain is computed in 3D from each point of the piece, like a real block
+// carved to shape, so the figure wraps the forms with dark contour streaks on a light honey ground.
+function makeWood() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.58, metalness: 0, envMapIntensity: 0.55 });
+  m.onBeforeCompile = sh => {
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWoodP;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWoodP = position;');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+varying vec3 vWoodP;
+float wh(vec3 p){ p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float wn(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(wh(i), wh(i + vec3(1,0,0)), f.x), mix(wh(i + vec3(0,1,0)), wh(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(wh(i + vec3(0,0,1)), wh(i + vec3(1,0,1)), f.x), mix(wh(i + vec3(0,1,1)), wh(i + vec3(1,1,1)), f.x), f.y), f.z); }
+float wfbm(vec3 p){ float a = 0.5, s = 0.0; for (int k = 0; k < 5; k++) { s += a * wn(p); p *= 2.03; a *= 0.5; } return s; }
+vec3 woodColor(vec3 p){
+  vec3 q = p * vec3(1.0, 0.2, 1.0);                   // figure stretched up the height of the piece
+  float d = wfbm(q * 0.035 + 3.1) * 7.0;              // slow wandering of the grain
+  float x = q.x * 0.9 + q.z * 0.35 + d * 2.8;
+  float rings = 0.5 + 0.5 * sin(x * 1.7);             // growth rings
+  float fine = 0.5 + 0.5 * sin(x * 7.3 + wn(q * 0.8) * 2.0); // close grain lines
+  float streak = 1.0 - smoothstep(0.0, 0.16, rings);  // dark contour streaks
+  float blot = smoothstep(0.45, 0.95, wfbm(q * 0.05 + 11.0)); // darker olive patches
+  vec3 light = vec3(0.62, 0.38, 0.15);                // linear: warm honey
+  vec3 mid   = vec3(0.42, 0.22, 0.075);
+  vec3 dark  = vec3(0.075, 0.032, 0.01);
+  vec3 c = mix(light, mid, blot * 0.75 + (1.0 - fine) * 0.18);
+  c = mix(c, dark, streak * 0.9);
+  c *= 0.93 + 0.12 * wn(p * vec3(3.0, 0.3, 3.0));      // pores along the grain
+  return c;
+}`)
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= woodColor(vWoodP);');
+  };
+  return m;
+}
+
 export function makeMaterials() {
   const brush = brushedTexture();
   const metal = new THREE.MeshPhysicalMaterial({
     color: 0x8f9398, metalness: 1, roughness: 0.32, roughnessMap: brush,
     anisotropy: 0.6, clearcoat: 0, envMapIntensity: 0.8,
   });
-  const wood = new THREE.MeshPhysicalMaterial({
-    color: 0xf2c98f, map: woodTexture(7), roughness: 0.5, metalness: 0,
-    clearcoat: 0.25, clearcoatRoughness: 0.45, sheen: 0.2, sheenRoughness: 0.6,
-  });
+  const wood = makeWood();
   const spine = new THREE.MeshStandardMaterial({ color: 0x8c9096, metalness: 1, roughness: 0.28 });
   const hub = new THREE.MeshPhysicalMaterial({
     color: 0xeaf4ff, metalness: 0, roughness: 0.05, transparent: true, opacity: 0.16, depthWrite: false,
@@ -102,22 +97,20 @@ function latheFromProfile(pts) {
 let cache = null;
 export async function loadPieceKit() {
   if (cache) return cache;
-  const [profiles, gltf] = await Promise.all([
+  const [profiles, meshes] = await Promise.all([
     fetch('assets/profiles.json').then(r => r.json()),
-    new GLTFLoader().loadAsync('assets/orbital.glb'),
+    fetch('assets/meshes.json').then(r => r.json()),
   ]);
   const geos = {};
   for (const [k, pts] of Object.entries(profiles)) geos[k] = latheFromProfile(pts);
-  gltf.scene.traverse(o => {
-    if (!o.isMesh) return;
-    let g = o.geometry.clone();
-    o.updateWorldMatrix(true, false);
-    g.applyMatrix4(o.matrixWorld);
-    g.deleteAttribute('normal');
+  for (const [k, m] of Object.entries(meshes)) {
+    let g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(m.p, 3));
+    g.setIndex(m.i);
     g = mergeVertices(g, 1e-3);
     g = toCreasedNormals(g, Math.PI / 6);
-    geos[o.name] = g;
-  });
+    geos[k] = g;
+  }
   for (const g of Object.values(geos)) { addCylUV(g); g.computeBoundingBox(); }
   cache = geos;
   return geos;

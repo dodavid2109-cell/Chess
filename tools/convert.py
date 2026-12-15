@@ -34,5 +34,9 @@ for side in ['White']:
     node = f"{piece}__{part}"
     scene.add_geometry(mesh, node_name=node, geom_name=node)
     info[node] = len(mesh.faces)
-scene.export(sys.argv[2])
+import json as _j
+out={}
+for name,g in scene.geometry.items():
+    out[name]={'p':[round(float(v),3) for v in g.vertices.flatten()],'i':[int(x) for x in g.faces.flatten()]}
+_j.dump(out, open(sys.argv[2],'w'), separators=(',',':'))
 print(json.dumps(info, indent=0)); print('total faces', sum(info.values()))

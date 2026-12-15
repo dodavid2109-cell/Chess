@@ -22,7 +22,7 @@ The site is static, served by GitHub Pages from the root of `main`. `CNAME` poin
 ## Files
 
     index.html, css/, js/       the app (plain ES modules, no build step)
-    assets/orbital.glb          non-round piece meshes (from the Rhino file)
+    assets/meshes.json          non-round piece meshes (from the Rhino file)
     assets/profiles.json        revolve profiles for the round parts
     data/openings.json          Lichess openings with position keys
     data/games.json             classic games and the Fischer collection

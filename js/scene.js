@@ -57,7 +57,7 @@ export class BoardScene {
     Object.assign(this.controls, { enableDamping: true, dampingFactor: 0.08, enablePan: false,
       minDistance: 380, maxDistance: 1900, maxPolarAngle: Math.PI * 0.46, minPolarAngle: 0.05, rotateSpeed: 0.6 });
 
-    s.add(new THREE.HemisphereLight(0xffffff, 0xe8e4dc, 1.1));
+    s.add(new THREE.HemisphereLight(0xffffff, 0xe8e4dc, 0.75));
     const key = this.key = new THREE.DirectionalLight(0xffffff, 2.2);
     key.position.set(-260, 620, 300); key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
