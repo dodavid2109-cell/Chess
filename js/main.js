@@ -1,10 +1,10 @@
 import { Chess } from 'chess.js';
-import { BoardScene } from './scene.js?v=1797357488';
-import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797357488';
-import { store, download, gameToPgn } from './store.js?v=1797357488';
-import { sfx } from './sound.js?v=1797357488';
-import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797357488';
-import { renderRecord, ratingSeries } from './record.js?v=1797357488';
+import { BoardScene } from './scene.js?v=1797357576';
+import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797357576';
+import { store, download, gameToPgn } from './store.js?v=1797357576';
+import { sfx } from './sound.js?v=1797357576';
+import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797357576';
+import { renderRecord, ratingSeries } from './record.js?v=1797357576';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -54,7 +54,7 @@ function paintGrain() {
 }
 
 async function loadOpenings() {
-  const rows = await fetch('data/openings.json?v=1797357488').then(r => r.json());
+  const rows = await fetch('data/openings.json?v=1797357576').then(r => r.json());
   app.openings = rows.map(([eco, name, moves, epd]) => ({ eco, name, moves, epd }));
   app.epd = new Map(app.openings.map(o => [o.epd, o]));
   if (app.game) { updateOpening(); render(); }
@@ -319,29 +319,44 @@ function movesHtml(sans, cur = -1, tags = [], startBlack = false, startNo = 1) {
 }
 
 function renderPlay() {
+  // Build the panel once per game, then only patch the parts that change, so nothing jumps or
+  // flashes while moves are played.
   const g = app.game; if (!g) return;
   const c = g.chess, yourTurn = c.turn() === g.you;
-  let status = g.over ? `${g.termination} · ${g.result}` : app.thinking ? 'Stockfish is thinking…'
-    : yourTurn ? (c.inCheck() ? 'Check. Your move.' : 'Your move.') : (c.inCheck() ? 'Check.' : '');
+  const status = g.over ? `${g.termination} · ${g.result}` : app.thinking ? 'Stockfish is thinking…'
+    : yourTurn ? (c.inCheck() ? 'Check. Your move.' : 'Your move.') : (c.inCheck() ? 'Check.' : 'Stockfish to move.');
   const startBlack = g.startFen && g.startFen.split(' ')[1] === 'b';
-  panel.innerHTML = `
-    <div class="row" style="margin-bottom:12px">
-      <button class="icon" id="p-new" title="New game">＋</button>
-      <button class="icon" id="p-undo" title="Take back">↶</button>
-      <button class="icon" id="p-hint" title="Hint">?</button>
-      <button class="icon" id="p-flip" title="Turn the board">⟲</button>
-      <button class="icon" id="p-resign" title="Resign">⚑</button>
-    </div>
-    ${status ? `<div class="status">${status}</div>` : ''}
-    ${g.opening ? `<div class="opening">${esc(g.opening.name)}</div>` : ''}
-    ${g.over ? `<div class="row" style="margin:8px 0"><button class="btn" id="p-review">Review</button></div>` : ''}
-    ${c.history().length ? movesHtml(c.history(), -1, [], startBlack, g.startFen ? +g.startFen.split(' ')[5] : 1) : ''}`;
-  $('#p-new').onclick = () => newGameDialog();
-  $('#p-undo').onclick = takeback; $('#p-hint').onclick = hint; $('#p-resign').onclick = resign;
-  $('#p-flip').onclick = () => board.setOrientation(board.orientation === 'w' ? 'b' : 'w');
-  if (g.over) $('#p-review').onclick = () => openReview(g.id);
+  let root = $('#p-root');
+  if (!root || root.dataset.game !== g.id) {
+    panel.innerHTML = `<div id="p-root" data-game="${g.id}">
+      <div class="row" style="margin-bottom:12px">
+        <button class="icon" id="p-new" title="New game">＋</button>
+        <button class="icon" id="p-undo" title="Take back">↶</button>
+        <button class="icon" id="p-hint" title="Hint">?</button>
+        <button class="icon" id="p-flip" title="Turn the board">⟲</button>
+        <button class="icon" id="p-resign" title="Resign">⚑</button>
+      </div>
+      <div class="status" id="p-status"></div>
+      <div class="opening" id="p-open"></div>
+      <div class="row" id="p-revrow" style="margin:8px 0" hidden><button class="btn" id="p-review">Review</button></div>
+      <div id="p-moves"></div></div>`;
+    root = $('#p-root');
+    $('#p-new').onclick = () => newGameDialog();
+    $('#p-undo').onclick = takeback; $('#p-hint').onclick = hint; $('#p-resign').onclick = resign;
+    $('#p-flip').onclick = () => board.setOrientation(board.orientation === 'w' ? 'b' : 'w');
+    $('#p-review').onclick = () => openReview(app.game.id);
+    root._n = -1;
+  }
+  $('#p-status').textContent = status;
+  $('#p-open').textContent = g.opening ? g.opening.name : '';
+  $('#p-revrow').hidden = !g.over;
   $('#p-undo').disabled = g.over; $('#p-hint').disabled = g.over || !yourTurn; $('#p-resign').disabled = g.over;
-  const mv = panel.querySelector('.moves'); if (mv) panel.scrollTop = panel.scrollHeight;
+  const n = c.history().length;
+  if (root._n !== n) {
+    root._n = n;
+    $('#p-moves').innerHTML = n ? movesHtml(c.history(), -1, [], startBlack, g.startFen ? +g.startFen.split(' ')[5] : 1) : '';
+    panel.scrollTop = panel.scrollHeight;
+  }
 }
 
 // ---------- review ----------
@@ -471,7 +486,7 @@ function renderReview() {
 // ---------- library ----------
 const lib = { tab: 'games', q: '' };
 async function getClassics() {
-  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797357488').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
+  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797357576').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
   return app.classics;
 }
 async function renderLibrary() {
