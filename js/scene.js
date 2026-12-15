@@ -2,31 +2,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import * as CANNON from 'cannon-es';
+import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797356815';
+import { sfx } from './sound.js?v=1797356815';
 
 const toneComp = hex => new THREE.Color(hex);
-
-// Film grain laid over the finished frame, so it sits on pieces, shadows and floor alike.
-const GrainShader = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uAmount: { value: 0.022 }, uCell: { value: 1.5 } },
-  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float uTime, uAmount, uCell; varying vec2 vUv;
-    float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
-    void main(){
-      vec4 c = texture2D(tDiffuse, vUv);
-      vec2 px = floor(gl_FragCoord.xy / uCell);
-      float n = h(px + floor(uTime * 24.0) * vec2(17.13, 31.7)) + h(px * 1.7 + 3.1) - 1.0;
-      float lum = dot(c.rgb, vec3(0.299, 0.587, 0.114));
-      c.rgb += n * uAmount * (0.55 + 0.45 * (1.0 - lum * 0.6));
-      gl_FragColor = c;
-    }`,
-};
-import * as CANNON from 'cannon-es';
-import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js';
-import { sfx } from './sound.js';
 
 export const SQ = 50;
 const PS = 0.725;                     // pieces sit a little smaller than the squares
@@ -69,7 +49,7 @@ export class BoardScene {
     container.appendChild(r.domElement);
 
     const s = this.scene = new THREE.Scene();
-    s.background = toneComp(BG);
+    s.background = new THREE.Color(BG);
     const pm = new THREE.PMREMGenerator(r);
     s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     s.environmentIntensity = 0.85;
@@ -80,7 +60,7 @@ export class BoardScene {
       minDistance: 380, maxDistance: 1900, maxPolarAngle: Math.PI * 0.46, minPolarAngle: 0.05, rotateSpeed: 0.6 });
 
     s.add(new THREE.HemisphereLight(0xffffff, 0xe8e4dc, 0.9));
-    const key = this.key = new THREE.DirectionalLight(0xffffff, 1.45);
+    const key = this.key = new THREE.DirectionalLight(0xffffff, 1.25);
     key.position.set(-260, 620, 300); key.castShadow = true;
     key.shadow.mapSize.set(2048, 2048);
     Object.assign(key.shadow.camera, { left: -420, right: 420, top: 420, bottom: -420, near: 100, far: 1500 });
@@ -103,14 +83,6 @@ export class BoardScene {
     w.defaultContactMaterial.friction = 0.6; w.defaultContactMaterial.restitution = 0.22;
     const ground = new CANNON.Body({ mass: 0, shape: new CANNON.Plane() });
     ground.quaternion.setFromEuler(-Math.PI / 2, 0, 0); w.addBody(ground);
-
-    // render through a composer so the grain covers everything
-    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
-    this.composer = new EffectComposer(r, rt);
-    this.composer.addPass(new RenderPass(s, this.camera));
-    this.composer.addPass(new OutputPass());
-    this.grain = new ShaderPass(GrainShader);
-    this.composer.addPass(this.grain);
 
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
@@ -148,8 +120,6 @@ export class BoardScene {
     const w = this.container.clientWidth, h = this.container.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
-    this.composer?.setPixelRatio(this.renderer.getPixelRatio()); this.composer?.setSize(w, h);
-    if (this.grain) this.grain.uniforms.uCell.value = Math.max(1, this.renderer.getPixelRatio() * 0.9);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.fitDistance();
   }
@@ -477,8 +447,7 @@ export class BoardScene {
       if (m && !this.tweens.size) m.position.y = 1.2 * (0.5 + 0.5 * Math.sin(time * 6));
     }
     this.controls.update();
-    this.grain.uniforms.uTime.value = now / 1000;
-    this.composer.render();
+    this.renderer.render(this.scene, this.camera);
   }
   isMoving() { return this.tweens.size > 0; }
 

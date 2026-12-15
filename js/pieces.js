@@ -43,7 +43,7 @@ vec3 woodColor(vec3 p){
   float r = length(q.xz);
   r += m * 2.2;                                          // rings wander gently: mostly straight grain
   // time volume: smoothed triangle wave + 1D noise in growth rate
-  float W = 1.9;                                         // mean ring width, mm
+  float W = 2.8;                                         // mean ring width, mm
   float tp = r / W;
   float tri = abs(fract(tp * 0.13) * 2.0 - 1.0);
   tp += 0.5 * (tri * tri * (3.0 - 2.0 * tri) - 0.5);
@@ -53,7 +53,7 @@ vec3 woodColor(vec3 p){
   float g = smoothstep(0.55, 0.85, f) * (1.0 - smoothstep(0.93, 1.0, f));
   // pigment varies a little from ring to ring
   float hr = wh(vec3(id, uSeed, 4.1));
-  float pig = 0.45 + 0.5 * hr;
+  float pig = 0.55 + 0.5 * hr;
   // a faint, slow cloud of warmer tone
   float cloud = smoothstep(0.1, 0.7, band4(q * vec3(1.0 / 55.0, 1.0 / 140.0, 1.0 / 55.0) + 9.0) * 0.5 + 0.5);
   // pores: tiny, even, stretched along the fibres (diffuse-porous)
@@ -61,8 +61,8 @@ vec3 woodColor(vec3 p){
   vec3 pc = vec3(r * 3.2, q.y * 0.35, ang * r * 3.2);
   float pore = smoothstep(0.82, 0.95, wn(pc));
   // Beer's law: absorption per channel (from earlywood cream and latewood brown)
-  vec3 sE = -log(vec3(0.70, 0.58, 0.43));                // earlywood: pale cream (about #dac8b0)
-  vec3 sL = -log(vec3(0.50, 0.36, 0.23)) - sE;           // latewood: soft tan (about #bba383)
+  vec3 sE = -log(vec3(0.66, 0.49, 0.30));                // earlywood: warm light tan (about #d5b994)
+  vec3 sL = -log(vec3(0.42, 0.25, 0.12)) - sE;           // latewood: honey brown (about #ae8960)
   vec3 A = sE * (1.0 + 0.18 * cloud) + sL * g * pig + sL * 0.2 * pore;
   vec3 c = exp(-A);
   c *= 0.96 + 0.06 * wn(vec3(r * 9.0, q.y * 0.08, ang * r * 9.0));  // fine fibre texture
@@ -77,7 +77,7 @@ function woodMaterial(seed) {
     uTilt: { value: new THREE.Vector2((r() - 0.5) * 0.2, (r() - 0.5) * 0.2) },
     uSeed: { value: r() * 100 },
   };
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0, envMapIntensity: 0.55 });
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.66, metalness: 0, envMapIntensity: 0.4 });
   m.customProgramCacheKey = () => 'light-wood-v4';
   m.onBeforeCompile = sh => {
     Object.assign(sh.uniforms, uni);
@@ -133,8 +133,8 @@ let cache = null;
 export async function loadPieceKit() {
   if (cache) return cache;
   const [profiles, meshes] = await Promise.all([
-    fetch('assets/profiles.json').then(r => r.json()),
-    fetch('assets/meshes.json').then(r => r.json()),
+    fetch('assets/profiles.json?v=1797356815').then(r => r.json()),
+    fetch('assets/meshes.json?v=1797356815').then(r => r.json()),
   ]);
   const geos = {};
   for (const [k, pts] of Object.entries(profiles)) geos[k] = latheFromProfile(pts);
