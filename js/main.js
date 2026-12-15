@@ -1,10 +1,10 @@
 import { Chess } from 'chess.js';
-import { BoardScene } from './scene.js?v=1797359239';
-import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797359239';
-import { store, download, gameToPgn } from './store.js?v=1797359239';
-import { sfx } from './sound.js?v=1797359239';
-import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797359239';
-import { renderRecord, ratingSeries } from './record.js?v=1797359239';
+import { BoardScene } from './scene.js?v=1797360502';
+import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797360502';
+import { store, download, gameToPgn } from './store.js?v=1797360502';
+import { sfx } from './sound.js?v=1797360502';
+import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797360502';
+import { renderRecord, ratingSeries } from './record.js?v=1797360502';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -13,7 +13,7 @@ const panel = $('#panel'), caption = $('#caption');
 
 // ---------- state ----------
 const app = {
-  view: 'play', mode: 'play',
+  sheet: null, mode: 'play',
   settings: { whiteSide: 'metal', sound: true, speed: 1, token: '' },
   game: null, selected: null, thinking: false, busy: false,
   replay: null, review: null,
@@ -35,20 +35,22 @@ let board, engine, analyst;
   loadOpenings();
   const cur = await store.get('current');
   if (cur && !cur.over) resumeGame(cur); else newGame({ you: 'w', elo: (await store.get('lastElo')) || 1200 }, true);
-  document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
-  setCollapsed(!!app.settings.collapsed);
-  $('#panel-toggle').onclick = () => { app.settings.collapsed = !app.settings.collapsed; saveSettings(); setCollapsed(app.settings.collapsed); };
+  document.querySelectorAll('[data-sheet]').forEach(b => b.addEventListener('click', () => app.sheet === b.dataset.sheet ? closeSheet() : openSheet(b.dataset.sheet)));
+  $('#home').onclick = closeSheet; $('#sheet-close').onclick = closeSheet; $('#scrim').onclick = closeSheet;
+  window.addEventListener('keydown', e => { if (e.key === 'Escape') closeSheet(); });
   window.addEventListener('pointerdown', () => sfx.unlock(), { once: true });
 })();
 
-// A single still tile of film grain: neutral grey noise, drawn once.
+// A single still tile of film grain, drawn once. Each grain is a touch of white or black at low
+// opacity, laid over the board with plain blending: it brightens and darkens evenly, so tones
+// and shadows keep their depth, and it never redraws when the view moves.
 function paintGrain() {
   const n = 256, c = document.createElement('canvas'); c.width = c.height = n;
   const g = c.getContext('2d'), img = g.createImageData(n, n), d = img.data;
   for (let i = 0; i < d.length; i += 4) {
-    // sum of three uniforms: a soft, roughly gaussian spread around mid-grey
-    const v = 128 + (Math.random() + Math.random() + Math.random() - 1.5) * 70;
-    d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
+    const v = (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;   // about -1..1, soft spread
+    const w = v > 0 ? 255 : 0;
+    d[i] = d[i + 1] = d[i + 2] = w; d[i + 3] = Math.min(255, Math.abs(v) * 30);
   }
   g.putImageData(img, 0, 0);
   const el = $('#grain'); el.style.backgroundImage = `url(${c.toDataURL()})`;
@@ -56,18 +58,12 @@ function paintGrain() {
 }
 
 async function loadOpenings() {
-  const rows = await fetch('data/openings.json?v=1797359239').then(r => r.json());
+  const rows = await fetch('data/openings.json?v=1797360502').then(r => r.json());
   app.openings = rows.map(([eco, name, moves, epd]) => ({ eco, name, moves, epd }));
   app.epd = new Map(app.openings.map(o => [o.epd, o]));
   if (app.game) { updateOpening(); render(); }
 }
 const epdOf = fen => fen.split(' ').slice(0, 4).join(' ');
-
-function setCollapsed(on) {
-  $('#app').classList.toggle('collapsed', on);
-  const t = $('#panel-toggle'); t.setAttribute('aria-expanded', String(!on));
-  t.title = on ? 'Show panel' : 'Hide panel'; t.setAttribute('aria-label', t.title);
-}
 
 function applySides() {
   const w = app.settings.whiteSide, b = w === 'metal' ? 'wood' : 'metal';
@@ -75,23 +71,93 @@ function applySides() {
 }
 function saveSettings() { store.set('settings', app.settings); }
 
-// ---------- views ----------
-function show(view) {
-  if (app.settings.collapsed && view !== 'play') { app.settings.collapsed = false; saveSettings(); setCollapsed(false); }
-  if (view === 'play' && app.mode !== 'play') { exitToGame(); }
-  app.view = view;
-  document.querySelectorAll('nav [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+// ---------- navigation ----------
+// The board is always the page. Everything else (library, record, settings, and the details of
+// the game on the board) slides in as one sheet over it and closes back to the board.
+const SHEET_TITLES = { library: 'Library', record: 'Record', settings: 'Settings' };
+function openSheet(name) {
+  app.sheet = name;
+  $('#sheet').classList.add('open'); $('#sheet').setAttribute('aria-hidden', 'false');
+  $('#scrim').hidden = false;
+  panel.scrollTop = 0;
+  render();
+}
+function closeSheet() {
+  app.sheet = null;
+  $('#sheet').classList.remove('open'); $('#sheet').setAttribute('aria-hidden', 'true');
+  $('#scrim').hidden = true;
   render();
 }
 function render() {
-  if (app.view === 'play') {
-    if (app.mode === 'review') return renderReview();
-    if (app.mode === 'replay') return renderReplay();
-    return renderPlay();
+  renderDock(); renderStatus();
+  document.querySelectorAll('[data-sheet]').forEach(b => b.classList.toggle('on', b.dataset.sheet === app.sheet));
+  if (!app.sheet) return;
+  const title = SHEET_TITLES[app.sheet] || (app.mode === 'review' ? 'Review' : app.mode === 'replay' ? (app.replay?.kind === 'opening' ? 'Opening' : 'Game') : 'Moves');
+  $('#sheet-title').textContent = title;
+  if (app.sheet === 'library') return renderLibrary();
+  if (app.sheet === 'record') return renderRecordView();
+  if (app.sheet === 'settings') return renderSettings();
+  if (app.mode === 'review') return reviewSheet();
+  if (app.mode === 'replay') return replaySheet();
+  return playSheet();
+}
+
+function renderDock() {
+  const dock = $('#dock'); if (!dock) return;
+  const b = (id, label, glyph, dis = false) => `<button id="${id}" title="${label}" aria-label="${label}"${dis ? ' disabled' : ''}>${glyph}</button>`;
+  const sep = '<span class="sep"></span>';
+  if (app.mode === 'review' && app.review) {
+    const g = app.review;
+    dock.innerHTML = b('d-x', 'Close review', '✕') + sep + b('d-first', 'Start', '⏮', g.idx < 0) + b('d-prev', 'Back', '◀', g.idx < 0)
+      + b('d-next', 'Forward', '▶', g.idx >= g.moves.length - 1) + b('d-last', 'End', '⏭', g.idx >= g.moves.length - 1) + sep + b('d-flip', 'Turn the board', '⟲') + b('d-info', 'Details', '≡');
+    $('#d-x').onclick = () => { app.mode = 'play'; app.review = null; closeSheetQuiet(); exitToGame(); render(); };
+    $('#d-first').onclick = () => reviewGoto(-1); $('#d-prev').onclick = () => reviewGoto(g.idx - 1);
+    $('#d-next').onclick = () => reviewGoto(g.idx + 1); $('#d-last').onclick = () => reviewGoto(g.moves.length - 1);
+  } else if (app.mode === 'replay' && app.replay) {
+    const r = app.replay;
+    dock.innerHTML = b('d-x', 'Back to library', '✕') + sep + b('d-first', 'Start', '⏮', r.idx < 0) + b('d-prev', 'Back', '◀', r.idx < 0)
+      + b('d-auto', autoplay ? 'Pause' : 'Play through', autoplay ? '❚❚' : '▷') + b('d-next', 'Forward', '▶', r.idx >= r.moves.length - 1)
+      + b('d-last', 'End', '⏭', r.idx >= r.moves.length - 1) + sep + b('d-flip', 'Turn the board', '⟲') + b('d-info', 'Details', '≡');
+    $('#d-x').onclick = () => { replayAuto(false); app.mode = 'play'; app.replay = null; exitToGameQuiet(); openSheet('library'); };
+    $('#d-first').onclick = () => replayGoto(-1, true); $('#d-prev').onclick = () => replayGoto(r.idx - 1, true);
+    $('#d-next').onclick = () => replayGoto(r.idx + 1); $('#d-last').onclick = () => replayGoto(r.moves.length - 1, true);
+    $('#d-auto').onclick = () => replayAuto(!autoplay);
+  } else {
+    const g = app.game; if (!g) { dock.innerHTML = ''; return; }
+    const yourTurn = g.chess.turn() === g.you;
+    dock.innerHTML = b('d-new', 'New game', '＋') + b('d-undo', 'Take back', '↶', g.over) + b('d-hint', 'Hint', '?', g.over || !yourTurn)
+      + b('d-resign', 'Resign', '⚑', g.over) + sep + b('d-flip', 'Turn the board', '⟲') + b('d-info', 'Moves', '≡');
+    $('#d-new').onclick = () => newGameDialog(); $('#d-undo').onclick = takeback; $('#d-hint').onclick = hint; $('#d-resign').onclick = resign;
   }
-  if (app.view === 'library') return app.mode === 'replay' ? renderReplay() : renderLibrary();
-  if (app.view === 'record') return app.mode === 'review' ? renderReview() : renderRecordView();
-  if (app.view === 'settings') return renderSettings();
+  $('#d-flip').onclick = () => board.setOrientation(board.orientation === 'w' ? 'b' : 'w');
+  $('#d-info').onclick = () => app.sheet === 'details' ? closeSheet() : openSheet('details');
+}
+function closeSheetQuiet() { app.sheet = null; $('#sheet').classList.remove('open'); $('#scrim').hidden = true; }
+
+function renderStatus() {
+  const el = $('#status'); if (!el) return;
+  let main = '', sub = '';
+  if (app.mode === 'review' && app.review) {
+    const g = app.review, rv = g.review;
+    const words = { blun: 'Blunder', mist: 'Mistake', inacc: 'Inaccuracy', best: 'Best move' };
+    if (g.idx < 0) main = 'Review · start';
+    else {
+      const sb = g.startFen && g.startFen.split(' ')[1] === 'b', ply = g.idx + (sb ? 1 : 0);
+      const m = rv?.moves[g.idx];
+      main = `${Math.floor(ply / 2) + 1}${ply % 2 ? '…' : '.'} ${g.moves[g.idx]}${m?.cls ? ' · ' + words[m.cls] : ''}`;
+      if (m && m.best && m.best !== g.moves[g.idx] && m.cls && m.cls !== 'best') sub = `Better was ${m.best}`;
+    }
+    if (!rv) sub = `Analysing… ${Math.round((analysing.get(g.id) || 0) * 100)}%`;
+  } else if (app.mode === 'replay' && app.replay) {
+    const r = app.replay;
+    main = r.idx < 0 ? 'Start' : `${Math.floor((r.idx) / 2) + 1}${r.idx % 2 ? '…' : '.'} ${r.moves[r.idx]}`;
+  } else if (app.game) {
+    const g = app.game, c = g.chess, yourTurn = c.turn() === g.you;
+    main = g.over ? `${g.termination} · ${g.result}` : app.thinking ? 'Stockfish is thinking…'
+      : yourTurn ? (c.inCheck() ? 'Check. Your move.' : 'Your move.') : (c.inCheck() ? 'Check.' : 'Stockfish to move.');
+    sub = g.opening ? g.opening.name : '';
+  }
+  el.innerHTML = `${esc(main)}${sub ? `<span class="o">${esc(sub)}</span>` : ''}`;
 }
 
 // ---------- play ----------
@@ -305,7 +371,7 @@ function newGameDialog(opts = {}) {
     s.querySelectorAll('[data-c]').forEach(b => b.onclick = () => { you = b.dataset.c; upd(); });
     s.querySelectorAll('[data-e]').forEach(b => b.onclick = () => { elo = +b.dataset.e; upd(); });
     $('#ng-range', s).oninput = e => { elo = +e.target.value; upd(); };
-    $('#ng-go', s).onclick = () => { closeModal(); app.view = 'play'; show('play'); newGame({ you, elo, startFen, label: opts.label }); };
+    $('#ng-go', s).onclick = () => { closeModal(); if (app.mode !== 'play') { replayAuto(false); app.mode = 'play'; app.replay = null; app.review = null; } closeSheetQuiet(); newGame({ you, elo, startFen, label: opts.label }); };
     $('#ng-x', s).onclick = closeModal;
     upd();
   });
@@ -327,45 +393,16 @@ function movesHtml(sans, cur = -1, tags = [], startBlack = false, startNo = 1) {
   return h + '</div>';
 }
 
-function renderPlay() {
-  // Build the panel once per game, then only patch the parts that change, so nothing jumps or
-  // flashes while moves are played.
+function playSheet() {
   const g = app.game; if (!g) return;
-  const c = g.chess, yourTurn = c.turn() === g.you;
-  const status = g.over ? `${g.termination} · ${g.result}` : app.thinking ? 'Stockfish is thinking…'
-    : yourTurn ? (c.inCheck() ? 'Check. Your move.' : 'Your move.') : (c.inCheck() ? 'Check.' : 'Stockfish to move.');
-  const startBlack = g.startFen && g.startFen.split(' ')[1] === 'b';
-  let root = $('#p-root');
-  if (!root || root.dataset.game !== g.id) {
-    panel.innerHTML = `<div id="p-root" data-game="${g.id}">
-      <div class="row" style="margin-bottom:12px">
-        <button class="icon" id="p-new" title="New game">＋</button>
-        <button class="icon" id="p-undo" title="Take back">↶</button>
-        <button class="icon" id="p-hint" title="Hint">?</button>
-        <button class="icon" id="p-flip" title="Turn the board">⟲</button>
-        <button class="icon" id="p-resign" title="Resign">⚑</button>
-      </div>
-      <div class="status" id="p-status"></div>
-      <div class="opening" id="p-open"></div>
-      <div class="row" id="p-revrow" style="margin:8px 0" hidden><button class="btn" id="p-review">Review</button></div>
-      <div id="p-moves"></div></div>`;
-    root = $('#p-root');
-    $('#p-new').onclick = () => newGameDialog();
-    $('#p-undo').onclick = takeback; $('#p-hint').onclick = hint; $('#p-resign').onclick = resign;
-    $('#p-flip').onclick = () => board.setOrientation(board.orientation === 'w' ? 'b' : 'w');
-    $('#p-review').onclick = () => openReview(app.game.id);
-    root._n = -1;
-  }
-  $('#p-status').textContent = status;
-  $('#p-open').textContent = g.opening ? g.opening.name : '';
-  $('#p-revrow').hidden = !g.over;
-  $('#p-undo').disabled = g.over; $('#p-hint').disabled = g.over || !yourTurn; $('#p-resign').disabled = g.over;
-  const n = c.history().length;
-  if (root._n !== n) {
-    root._n = n;
-    $('#p-moves').innerHTML = n ? movesHtml(c.history(), -1, [], startBlack, g.startFen ? +g.startFen.split(' ')[5] : 1) : '';
-    panel.scrollTop = panel.scrollHeight;
-  }
+  const c = g.chess, startBlack = g.startFen && g.startFen.split(' ')[1] === 'b';
+  panel.innerHTML = `
+    <div class="small mute">${esc(g.you === 'w' ? 'White' : 'Black')} against Stockfish ${g.elo}${levelName(g.elo) ? ' · ' + levelName(g.elo) : ''}</div>
+    ${g.opening ? `<div class="opening">${g.opening.eco} · ${esc(g.opening.name)}</div>` : ''}
+    ${g.over ? `<div class="row" style="margin:10px 0"><button class="btn fill" id="p-review">Review this game</button></div>` : ''}
+    <div style="margin-top:10px">${c.history().length ? movesHtml(c.history(), -1, [], startBlack, g.startFen ? +g.startFen.split(' ')[5] : 1) : '<p class="small mute">No moves yet.</p>'}</div>`;
+  if (g.over) $('#p-review').onclick = () => openReview(g.id);
+  panel.scrollTop = panel.scrollHeight;
 }
 
 // ---------- review ----------
@@ -389,7 +426,7 @@ async function analyseGame(id, force = false) {
       bests.push(san);
     }
     analysing.set(id, (i + 1) / fens.length);
-    if (app.mode === 'review' && app.review?.id === id && i % 3 === 0) renderReview();
+    if (app.mode === 'review' && app.review?.id === id && i % 3 === 0) render();
   }
   const moves = verbose.map((mv, i) => {
     const white = mv.color === 'w';
@@ -413,6 +450,7 @@ async function analyseGame(id, force = false) {
 
 async function openReview(id) {
   const g = await store.getGame(id); if (!g) return;
+  closeSheetQuiet();
   app.mode = 'review'; app.review = g; g.idx = g.moves.length - 1;
   board.setOrientation(g.you);
   reviewGoto(g.idx, true);
@@ -425,14 +463,14 @@ async function reviewGoto(idx, instant = false) {
   idx = Math.max(-1, Math.min(g.moves.length - 1, idx));
   if (!instant && idx === g.idx + 1) {
     const c = reviewChessAt(g, g.idx); const mv = c.move(g.moves[idx]);
-    g.idx = idx; renderReview();
+    g.idx = idx; render();
     app.busy = true; await board.animateMove(mv, { promoteTo: mv.promotion }); app.busy = false;
     board.highlight({ last: mv, check: checkSquare(c) });
   } else {
     const c = reviewChessAt(g, idx); g.idx = idx;
     if (instant) board.setPosition(c); else board.syncTo(c);
     board.highlight({ last: lastMove(c), check: checkSquare(c) });
-    renderReview();
+    render();
   }
   setCaption(`${g.white} — ${g.black} · ${new Date(g.date).toLocaleDateString()} · ${g.result}`);
 }
@@ -448,7 +486,7 @@ function evalChart(evals, cur, tags, onPick) {
     ${dots}<line x1="${cx}" x2="${cx}" y1="0" y2="${H}" stroke="#d46f2b" stroke-width="1"/></svg>`;
 }
 
-function renderReview() {
+function reviewSheet() {
   const g = app.review; if (!g) return;
   const rv = g.review, prog = analysing.get(g.id);
   const you = g.you, opp = you === 'w' ? 'b' : 'w';
@@ -458,7 +496,6 @@ function renderReview() {
   const words = { blun: 'Blunder', mist: 'Mistake', inacc: 'Inaccuracy', best: 'Best move' };
   const startBlack = g.startFen && g.startFen.split(' ')[1] === 'b';
   panel.innerHTML = `
-    <div class="spread"><h2>Review</h2><button class="small mute" id="r-close">Close ✕</button></div>
     <div class="small mute">${esc(g.white)} — ${esc(g.black)} · ${g.result} · ${esc(g.termination || '')}</div>
     ${g.opening ? `<div class="opening">${g.opening.eco} · ${esc(g.opening.name)}</div>` : ''}
     ${rv ? `
@@ -470,21 +507,8 @@ function renderReview() {
       </div>
       <div style="margin-top:12px">${evalChart(rv.evals, g.idx, tags)}</div>`
     : `<p class="small mute" style="margin-top:12px">Analysing with Stockfish… ${Math.round((prog || 0) * 100)}%</p><div class="bar"><i style="width:${(prog || 0) * 100}%"></i></div>`}
-    <div class="row" style="margin:12px 0 4px">
-      <button class="icon" id="r-first">⏮</button><button class="icon" id="r-prev">◀</button>
-      <button class="icon" id="r-next">▶</button><button class="icon" id="r-last">⏭</button>
-      <button class="btn ghost" id="r-play">Play from here</button>
-    </div>
-    <div class="status small" style="min-height:3em">${mvSan ? `<b>${Math.floor((g.idx + (startBlack ? 1 : 0)) / 2) + 1}${(g.idx + (startBlack ? 1 : 0)) % 2 ? '…' : '.'} ${esc(mvSan)}</b>
-      ${cur?.cls ? ` · ${words[cur.cls]}` : ''}${cur && cur.best && cur.best !== mvSan && cur.cls && cur.cls !== 'best' ? `<br><span class="mute">Better was ${esc(cur.best)}</span>` : ''}` : '<span class="mute">Start position</span>'}</div>
-    <h3>Moves</h3>${movesHtml(g.moves, g.idx, tags, startBlack, g.startFen ? +g.startFen.split(' ')[5] : 1)}
-    <div class="row" style="margin-top:14px"><button class="btn ghost" id="r-pgn">Export PGN</button>${rv ? '' : ''}</div>`;
-  $('#r-close').onclick = () => {
-    app.mode = 'play'; app.review = null;
-    if (app.view === 'record') { exitToGameQuiet(); render(); } else exitToGame();
-  };
-  $('#r-first').onclick = () => reviewGoto(-1); $('#r-prev').onclick = () => reviewGoto(g.idx - 1);
-  $('#r-next').onclick = () => reviewGoto(g.idx + 1); $('#r-last').onclick = () => reviewGoto(g.moves.length - 1);
+    <div class="row" style="margin:12px 0 4px"><button class="btn ghost" id="r-play">Play from here</button><button class="btn ghost" id="r-pgn">Export PGN</button></div>
+    <h3>Moves</h3>${movesHtml(g.moves, g.idx, tags, startBlack, g.startFen ? +g.startFen.split(' ')[5] : 1)}`;
   $('#r-play').onclick = () => newGameDialog({ startFen: reviewChessAt(g, g.idx).fen(), label: `Your game, after ${g.idx + 1} plies`, you: g.you, elo: g.elo });
   $('#r-pgn').onclick = () => download(`orbital-${g.id}.pgn`, gameToPgn(g), 'application/x-chess-pgn');
   panel.querySelectorAll('.moves .m[data-i]').forEach(el => el.onclick = () => reviewGoto(+el.dataset.i, true));
@@ -495,12 +519,12 @@ function renderReview() {
 // ---------- library ----------
 const lib = { tab: 'games', q: '' };
 async function getClassics() {
-  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797359239').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
+  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797360502').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
   return app.classics;
 }
 async function renderLibrary() {
   const classics = await getClassics();
-  if (!app.imported) { app.imported = []; store.allLib().then(l => { app.imported = l; if (app.view === 'library' && app.mode !== 'replay') renderLibrary(); }); }
+  if (!app.imported) { app.imported = []; store.allLib().then(l => { app.imported = l; if (app.sheet === 'library') renderLibrary(); }); }
   const imported = app.imported;
   const q = lib.q.toLowerCase();
   let body = '';
@@ -529,7 +553,7 @@ async function renderLibrary() {
       <p class="status small" id="imp-msg"></p>
       ${imported.length ? `<h3>Imported · ${imported.length}</h3><div class="row"><button class="btn ghost" id="imp-clear">Remove all imported</button></div>` : ''}`;
   }
-  panel.innerHTML = `<h2>Library</h2>
+  panel.innerHTML = `
     <div class="seg" style="margin-bottom:10px">${[['games', 'Games'], ['openings', 'Openings'], ['import', 'Import']].map(([k, n]) => `<button data-t="${k}" class="${lib.tab === k ? 'on' : ''}">${n}</button>`).join('')}</div>
     ${lib.tab !== 'import' ? `<input type="search" id="lib-q" placeholder="${lib.tab === 'openings' ? 'Search name, ECO or moves' : 'Search players, events, years'}" value="${esc(lib.q)}">` : ''}
     <div id="lib-body" style="margin-top:10px">${body}</div>`;
@@ -577,6 +601,7 @@ function wireImport() {
 // ---------- replay ----------
 let autoplay = null;
 function openReplay(item) {
+  closeSheetQuiet(); replayAuto(false);
   app.mode = 'replay';
   app.replay = { ...item, idx: -1 };
   board.setOrientation('w');
@@ -591,14 +616,14 @@ async function replayGoto(idx, instant = false) {
   idx = Math.max(-1, Math.min(r.moves.length - 1, idx));
   if (!instant && idx === r.idx + 1) {
     const c = replayChessAt(r, r.idx); const mv = c.move(r.moves[idx]);
-    r.idx = idx; renderReplay();
+    r.idx = idx; render();
     app.busy = true; await board.animateMove(mv, { promoteTo: mv.promotion }); app.busy = false;
     board.highlight({ last: mv, check: checkSquare(c) });
     if (c.isCheckmate() && idx === r.moves.length - 1) board.topple(checkSquare(c));
   } else {
     const c = replayChessAt(r, idx); r.idx = idx;
     board.syncTo(c); board.highlight({ last: lastMove(c), check: checkSquare(c) });
-    renderReplay();
+    render();
   }
   if (app.settings.token) masters();
 }
@@ -606,31 +631,20 @@ function replayAuto(on) {
   clearInterval(autoplay); autoplay = null;
   if (on) autoplay = setInterval(() => {
     const r = app.replay; if (!r || app.mode !== 'replay') return replayAuto(false);
-    if (r.idx >= r.moves.length - 1) { replayAuto(false); renderReplay(); return; }
+    if (r.idx >= r.moves.length - 1) { replayAuto(false); render(); return; }
     if (!app.busy) replayGoto(r.idx + 1);
   }, 1300 / app.settings.speed);
-  renderReplay();
+  render();
 }
-function renderReplay() {
+function replaySheet() {
   const r = app.replay; if (!r) return;
   const startBlack = r.startFen && r.startFen.split(' ')[1] === 'b';
   panel.innerHTML = `
-    <div class="spread"><h2>${r.kind === 'opening' ? 'Opening' : 'Game'}</h2><button class="small mute" id="x-close">Back to library ✕</button></div>
     <div>${esc(r.title || '')}</div>
     ${r.kind === 'game' ? `<div class="small mute">${esc(r.white)} — ${esc(r.black)}${r.event ? ' · ' + esc(r.event) : ''}${r.date ? ' · ' + esc(r.date.replace(/\.\?\?/g, '')) : ''}${r.result && r.result !== '*' ? ' · ' + r.result : ''}</div>` : ''}
-    <div class="row" style="margin:12px 0 4px">
-      <button class="icon" id="x-first">⏮</button><button class="icon" id="x-prev">◀</button>
-      <button class="icon" id="x-auto">${autoplay ? '❚❚' : '▷'}</button>
-      <button class="icon" id="x-next">▶</button><button class="icon" id="x-last">⏭</button>
-    </div>
-    <div class="row" style="margin-top:8px"><button class="btn fill" id="x-play">${r.kind === 'opening' ? 'Practise vs Stockfish' : 'Play from here'}</button><button class="btn ghost" id="x-flip">Turn board</button></div>
+    <div class="row" style="margin-top:8px"><button class="btn fill" id="x-play">${r.kind === 'opening' ? 'Practise vs Stockfish' : 'Play from here'}</button></div>
     <div id="masters"></div>
     <h3>Moves</h3>${movesHtml(r.moves, r.idx, [], startBlack, r.startFen ? +r.startFen.split(' ')[5] : 1)}`;
-  $('#x-close').onclick = () => { replayAuto(false); app.mode = 'play'; app.replay = null; app.view = 'library'; show('library'); exitToGameQuiet(); };
-  $('#x-first').onclick = () => replayGoto(-1, true); $('#x-prev').onclick = () => replayGoto(r.idx - 1, true);
-  $('#x-next').onclick = () => replayGoto(r.idx + 1); $('#x-last').onclick = () => replayGoto(r.moves.length - 1, true);
-  $('#x-auto').onclick = () => replayAuto(!autoplay);
-  $('#x-flip').onclick = () => board.setOrientation(board.orientation === 'w' ? 'b' : 'w');
   $('#x-play').onclick = () => { replayAuto(false); const c = replayChessAt(r, r.idx); newGameDialog({ startFen: r.idx < 0 && !r.startFen ? null : c.fen(), label: r.title || `${r.white} — ${r.black}`, you: c.turn() }); };
   panel.querySelectorAll('.moves .m[data-i]').forEach(el => el.onclick = () => replayGoto(+el.dataset.i, true));
   panel.querySelector('.m.cur')?.scrollIntoView({ block: 'nearest' });
@@ -696,7 +710,7 @@ async function renderRecordView() {
 // ---------- settings ----------
 function renderSettings() {
   const s = app.settings;
-  panel.innerHTML = `<h2>Settings</h2>
+  panel.innerHTML = `
     <h3>Materials</h3>
     <div class="seg" id="st-side"><button data-s="metal">Aluminium is White</button><button data-s="wood">Wood is White</button></div>
     <h3>Animation speed</h3>
@@ -746,4 +760,4 @@ function closeModal() { $('#modal').hidden = true; }
 try { if ('serviceWorker' in navigator && location.protocol === 'https:' && !location.hostname.endsWith('claude.ai') && !location.hostname.includes('claudeusercontent')) navigator.serviceWorker.register('sw.js'); } catch {}
 
 window.__app = app; // handy for debugging in the console
-window.__dbg = { onSquare, doMove, openReview, openReplay, newGame, finishGame, show };
+window.__dbg = { onSquare, doMove, openReview, openReplay, newGame, finishGame, openSheet, closeSheet };

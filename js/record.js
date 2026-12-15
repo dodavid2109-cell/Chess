@@ -1,5 +1,5 @@
 // The Record view: your results, an estimated rating, accuracy over time, openings, and data export.
-import { levelName } from './engine.js?v=1797359239';
+import { levelName } from './engine.js?v=1797360502';
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 export const score = g => g.result === '1/2-1/2' ? 0.5 : ((g.result === '1-0') === (g.you === 'w') ? 1 : 0);
@@ -47,7 +47,7 @@ export function renderRecord(panel, games, h) {
   for (const g of done) { if (!g.opening) continue; const k = (g.you === 'w' ? 'W · ' : 'B · ') + g.opening.name.split(':')[0]; (ops[k] ||= { n: 0, s: 0 }); ops[k].n++; ops[k].s += score(g); }
   const opRows = Object.entries(ops).sort((a, b) => b[1].n - a[1].n).slice(0, 12);
 
-  panel.innerHTML = `<h2>Record</h2>
+  panel.innerHTML = `
     ${done.length ? `
     <div class="stats">
       <div><div class="k">Estimated rating</div><div class="v">${est ?? '–'}</div></div>

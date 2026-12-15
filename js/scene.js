@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import * as CANNON from 'cannon-es';
-import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797359239';
-import { sfx } from './sound.js?v=1797359239';
+import { loadPieceKit, buildPiece, makeMaterials } from './pieces.js?v=1797360502';
+import { sfx } from './sound.js?v=1797360502';
 
 const toneComp = hex => new THREE.Color(hex);
 

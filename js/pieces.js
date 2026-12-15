@@ -133,8 +133,8 @@ let cache = null;
 export async function loadPieceKit() {
   if (cache) return cache;
   const [profiles, meshes] = await Promise.all([
-    fetch('assets/profiles.json?v=1797359239').then(r => r.json()),
-    fetch('assets/meshes.json?v=1797359239').then(r => r.json()),
+    fetch('assets/profiles.json?v=1797360502').then(r => r.json()),
+    fetch('assets/meshes.json?v=1797360502').then(r => r.json()),
   ]);
   const geos = {};
   for (const [k, pts] of Object.entries(profiles)) geos[k] = latheFromProfile(pts);
