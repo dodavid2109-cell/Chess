@@ -1,10 +1,10 @@
 import { Chess } from 'chess.js';
-import { BoardScene } from './scene.js?v=1797398835';
-import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797398835';
-import { store, download, gameToPgn } from './store.js?v=1797398835';
-import { sfx } from './sound.js?v=1797398835';
-import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797398835';
-import { renderRecord, ratingSeries } from './record.js?v=1797398835';
+import { BoardScene } from './scene.js?v=1797400764';
+import { Engine, LEVELS, MIN_ELO, MAX_ELO, levelName, winPct, moveAccuracy, evalToCp } from './engine.js?v=1797400764';
+import { store, download, gameToPgn } from './store.js?v=1797400764';
+import { sfx } from './sound.js?v=1797400764';
+import { parsePgnCollection, lichessStudyId } from './pgn.js?v=1797400764';
+import { renderRecord, ratingSeries } from './record.js?v=1797400764';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -56,7 +56,7 @@ function paintGrain() {
 }
 
 async function loadOpenings() {
-  const rows = await fetch('data/openings.json?v=1797398835').then(r => r.json());
+  const rows = await fetch('data/openings.json?v=1797400764').then(r => r.json());
   app.openings = rows.map(([eco, name, moves, epd]) => ({ eco, name, moves, epd }));
   app.epd = new Map(app.openings.map(o => [o.epd, o]));
   if (app.game) { updateOpening(); render(); }
@@ -175,6 +175,15 @@ function newGame({ you = 'w', elo = 1200, startFen = null, label = null }, quiet
   if (c.turn() !== you) setTimeout(engineMove, 600);
 }
 
+async function resumeRecorded(id) {
+  if (app.game && app.game.id === id && !app.game.over) { app.mode = 'play'; app.review = null; closeSheetQuiet(); exitToGame(); render(); return; }
+  const r = await store.getGame(id); if (!r || (r.result && r.result !== '*')) return;
+  persistCurrent();                                   // the game you leave stays in the record too
+  app.review = null; closeSheetQuiet();
+  resumeGame({ ...r, over: false, result: '*', termination: '', hints: r.hints || 0, takebacks: r.takebacks || 0 });
+  persistCurrent();
+}
+
 function resumeGame(cur) {
   const c = new Chess(cur.startFen || undefined);
   for (const m of cur.moves) c.move(m);
@@ -188,10 +197,13 @@ function resumeGame(cur) {
   if (c.turn() !== cur.you && !c.isGameOver()) setTimeout(engineMove, 700);
 }
 
+// The game in progress is saved after every move, both as "current" (to resume after a reload)
+// and in the record, marked unfinished until it ends, so no game is ever lost or cut short.
 function persistCurrent() {
   const g = app.game; if (!g) return;
   const { chess, ...rest } = g;
   store.set('current', { ...rest, moves: chess.history() });
+  if (!g.over && chess.history().length) store.putGame(recordOf(g));
 }
 
 function exitToGame() {
@@ -266,6 +278,7 @@ async function doMove(m) {
   const g = app.game, c = g.chess;
   if (app.busy) return null;
   let mv; try { mv = c.move(m); } catch { return null; }
+  persistCurrent();
   app.busy = true;
   board.highlight({ last: mv });
   render(); setCaption();
@@ -542,9 +555,10 @@ function reviewSheet() {
       </div>
       <div style="margin-top:12px">${evalChart(rv.evals, g.idx, tags)}</div>`
     : `<p class="small mute" style="margin-top:12px">Analysing with Stockfish… ${Math.round((prog || 0) * 100)}%</p><div class="bar"><i style="width:${(prog || 0) * 100}%"></i></div>`}
-    <div class="row" style="margin:12px 0 4px"><button class="btn ghost" id="r-play">Play from here</button><button class="btn ghost" id="r-pgn">Export PGN</button></div>
+    <div class="row" style="margin:12px 0 4px">${g.result === '*' ? '<button class="btn fill" id="r-resume">Continue this game</button>' : ''}<button class="btn ghost" id="r-play">Play from here</button><button class="btn ghost" id="r-pgn">Export PGN</button></div>
     <h3>Moves</h3>${movesHtml(g.moves, g.idx, tags, startBlack, g.startFen ? +g.startFen.split(' ')[5] : 1)}`;
   $('#r-play').onclick = () => newGameDialog({ startFen: reviewChessAt(g, g.idx).fen(), label: `Your game, after ${g.idx + 1} plies`, you: g.you, elo: g.elo });
+  if ($('#r-resume')) $('#r-resume').onclick = () => resumeRecorded(g.id);
   $('#r-pgn').onclick = () => download(`orbital-${g.id}.pgn`, gameToPgn(g), 'application/x-chess-pgn');
   panel.querySelectorAll('.moves .m[data-i]').forEach(el => el.onclick = () => reviewGoto(+el.dataset.i, true));
   const ch = $('#evalchart'); if (ch) ch.onclick = e => { const r = ch.getBoundingClientRect(); reviewGoto(Math.round((e.clientX - r.left) / r.width * (g.moves.length)) - 1, true); };
@@ -554,7 +568,7 @@ function reviewSheet() {
 // ---------- library ----------
 const lib = { tab: 'games', q: '' };
 async function getClassics() {
-  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797398835').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
+  if (!app.classics) app.classics = (await fetch('data/games.json?v=1797400764').then(r => r.json())).map((g, i) => ({ ...g, id: 'c' + i }));
   return app.classics;
 }
 async function renderLibrary() {
